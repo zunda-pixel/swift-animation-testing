@@ -48,9 +48,35 @@ struct Context {
         cadenceFrames.filter { $0.time >= window.start && $0.time <= window.end }
     }
 
-    /// Sampling gaps that overlap the window, which make geometry checks unreliable.
-    func samplingGaps(in window: (start: Double, end: Double)) -> [ObservationGap] {
-        trace.gaps.filter { $0.elementID == nil && $0.start < window.end && $0.end > window.start }
+    /// An inconclusive outcome when part of the window was not sampled: more than `leading`
+    /// from the window start to its first sample, or an interval between samples inside the
+    /// window longer than `maximum`. Passing samples around such an interval are not evidence.
+    func unobserved(_ window: (start: Double, end: Double), maximum: Double?, leading: Double?, frames count: Int) -> Outcome? {
+        let interiorLimit = maximum ?? defaultMaximumSamplingGap
+        let leadingLimit = leading ?? defaultMaximumSamplingGap
+        let frames = cadenceFrames
+        if let first = frames.first(where: { $0.time >= window.start }), first.time <= window.end {
+            let lead = first.time - window.start
+            if lead > leadingLimit {
+                return .inconclusive(
+                    "No samples for the first \(format(lead * 1000, digits: 1)) ms of the window; the start was not observed (limit \(format(leadingLimit * 1000, digits: 1)) ms).",
+                    window: window, frames: count
+                )
+            }
+        }
+        var longest: (start: Double, end: Double)?
+        for (previous, current) in zip(frames, frames.dropFirst())
+        where previous.time >= window.start && current.time <= window.end {
+            let length = current.time - previous.time
+            if length > interiorLimit, length > (longest.map { $0.end - $0.start } ?? 0) {
+                longest = (previous.time, current.time)
+            }
+        }
+        guard let longest else { return nil }
+        return .inconclusive(
+            "No samples for \(format((longest.end - longest.start) * 1000, digits: 1)) ms from \(format(longest.start)) s; the animation was not observed there (limit \(format(interiorLimit * 1000, digits: 1)) ms).",
+            window: window, frames: count
+        )
     }
 
     // MARK: Relative position
@@ -65,6 +91,7 @@ struct Context {
         guard frames.count >= spec.minimumFrames else {
             return .inconclusive("Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.", window: window, frames: frames.count)
         }
+        if let outcome = unobserved(window, maximum: spec.maximumSamplingGap, leading: spec.maximumLeadingGap, frames: frames.count) { return outcome }
         let pairs: [(FrameRecord, Double)] = frames.compactMap { frame in
             guard let subject = frame.observation(spec.subject), subject.status == .observed, let a = subject.frame,
                   let reference = frame.observation(spec.reference), reference.status == .observed, let b = reference.frame
@@ -117,6 +144,7 @@ struct Context {
         guard frames.count >= spec.minimumFrames else {
             return .inconclusive("Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.", window: window, frames: frames.count)
         }
+        if let outcome = unobserved(window, maximum: spec.maximumSamplingGap, leading: spec.maximumLeadingGap, frames: frames.count) { return outcome }
         let ids = Array(Set(frames.flatMap { $0.observations.map(\.id) }.filter(spec.elements.matches))).sorted()
         guard !ids.isEmpty else {
             return .inconclusive("No element matching \(spec.elements.pattern) was observed.", window: window, frames: frames.count)
@@ -175,6 +203,7 @@ struct Context {
         guard frames.count >= spec.minimumFrames, let first = frames.first else {
             return .inconclusive("Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.", window: window, frames: frames.count)
         }
+        if let outcome = unobserved(window, maximum: spec.maximumSamplingGap, leading: spec.maximumLeadingGap, frames: frames.count) { return outcome }
         let ids = first.observations.filter { spec.elements.matches($0.id) && $0.isVisible }.map(\.id).sorted()
         guard !ids.isEmpty else {
             return .inconclusive("No element matching \(spec.elements.pattern) was visible at the window start.", window: window, frames: frames.count)
@@ -246,6 +275,7 @@ struct Context {
         guard frames.count >= spec.minimumFrames else {
             return .inconclusive("Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.", window: window, frames: frames.count)
         }
+        if let outcome = unobserved(window, maximum: spec.maximumSamplingGap, leading: spec.maximumLeadingGap, frames: frames.count) { return outcome }
         var findings: [Finding] = []
         var compared = 0
         for frame in frames {
@@ -431,6 +461,7 @@ struct Context {
             guard frames.count >= spec.minimumFrames else {
                 return .inconclusive("Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.", window: window, frames: frames.count)
             }
+            if let outcome = unobserved(window, maximum: spec.maximumSamplingGap, leading: spec.maximumLeadingGap, frames: frames.count) { return outcome }
             var reference: [String: Rect] = [:]
             var reported = Set<String>()
             for frame in frames {

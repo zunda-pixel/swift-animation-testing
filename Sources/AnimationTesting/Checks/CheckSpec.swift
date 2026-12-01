@@ -222,6 +222,32 @@ public struct ElementSelector: Codable, Sendable, Equatable, ExpressibleByString
     }
 }
 
+/// Default for `maximumSamplingGap`: longer intervals without a display-link
+/// sample leave the animation unobserved, so geometry checks become inconclusive.
+public let defaultMaximumSamplingGap = 0.05
+
+/// Geometry checks that need the window to be sampled.
+public protocol SampledGeometryCheck {
+    var maximumSamplingGap: Double? { get set }
+    var maximumLeadingGap: Double? { get set }
+}
+
+extension SampledGeometryCheck {
+    /// Returns a copy with the given sampling limits, in seconds.
+    public func sampling(leadingGap: Double? = nil, interiorGap: Double? = nil) -> Self {
+        var copy = self
+        if let leadingGap { copy.maximumLeadingGap = leadingGap }
+        if let interiorGap { copy.maximumSamplingGap = interiorGap }
+        return copy
+    }
+}
+
+extension RelativePosition: SampledGeometryCheck {}
+extension Continuity: SampledGeometryCheck {}
+extension Visibility: SampledGeometryCheck {}
+extension NoOverlap: SampledGeometryCheck {}
+extension Quiescence: SampledGeometryCheck {}
+
 public enum Edge: String, Codable, Sendable {
     case minX, maxX, midX, minY, maxY, midY, width, height
 
@@ -262,6 +288,14 @@ public struct RelativePosition: Codable, Sendable, Equatable {
     public var minimumCoverage: Double
     public var minimumFrames: Int
 
+    /// Longest interval without a sample inside the window that still counts as observed;
+    /// `nil` uses ``defaultMaximumSamplingGap``.
+    public var maximumSamplingGap: Double?
+    /// Longest time from the window start to its first sample; `nil` uses
+    /// ``defaultMaximumSamplingGap``. Work that blocks the main thread as a transition
+    /// starts delays the first sample, so it is judged separately from interior gaps.
+    public var maximumLeadingGap: Double?
+
     public init(
         subject: String, _ subjectEdge: Edge, reference: String, _ referenceEdge: Edge,
         expected: Expected = .final, tolerance: Double, window: TimeWindow,
@@ -291,6 +325,14 @@ public struct Continuity: Codable, Sendable, Equatable {
     public var window: TimeWindow
     public var minimumCoverage: Double
     public var minimumFrames: Int
+
+    /// Longest interval without a sample inside the window that still counts as observed;
+    /// `nil` uses ``defaultMaximumSamplingGap``.
+    public var maximumSamplingGap: Double?
+    /// Longest time from the window start to its first sample; `nil` uses
+    /// ``defaultMaximumSamplingGap``. Work that blocks the main thread as a transition
+    /// starts delays the first sample, so it is judged separately from interior gaps.
+    public var maximumLeadingGap: Double?
 
     public init(
         elements: ElementSelector, edge: Edge, maximumSpeed: Double, allowance: Double,
@@ -322,6 +364,14 @@ public struct Visibility: Codable, Sendable, Equatable {
     public var maximumNotFoundFraction: Double
     public var minimumFrames: Int
 
+    /// Longest interval without a sample inside the window that still counts as observed;
+    /// `nil` uses ``defaultMaximumSamplingGap``.
+    public var maximumSamplingGap: Double?
+    /// Longest time from the window start to its first sample; `nil` uses
+    /// ``defaultMaximumSamplingGap``. Work that blocks the main thread as a transition
+    /// starts delays the first sample, so it is judged separately from interior gaps.
+    public var maximumLeadingGap: Double?
+
     public init(
         elements: ElementSelector, window: TimeWindow, minimumOpacity: Double = 0.99,
         container: String? = nil, containerAxes: Axes = .both, tolerance: Double = 0.5,
@@ -344,6 +394,14 @@ public struct NoOverlap: Codable, Sendable, Equatable {
     /// Overlap along both axes below this many points is ignored.
     public var tolerance: Double
     public var minimumFrames: Int
+
+    /// Longest interval without a sample inside the window that still counts as observed;
+    /// `nil` uses ``defaultMaximumSamplingGap``.
+    public var maximumSamplingGap: Double?
+    /// Longest time from the window start to its first sample; `nil` uses
+    /// ``defaultMaximumSamplingGap``. Work that blocks the main thread as a transition
+    /// starts delays the first sample, so it is judged separately from interior gaps.
+    public var maximumLeadingGap: Double?
 
     public init(elements: ElementSelector, window: TimeWindow, tolerance: Double = 0.5, minimumFrames: Int = 3) {
         self.elements = elements
@@ -420,6 +478,14 @@ public struct Quiescence: Codable, Sendable, Equatable {
     public var tolerance: Double
     public var window: TimeWindow
     public var minimumFrames: Int
+
+    /// Longest interval without a sample inside the window that still counts as observed;
+    /// `nil` uses ``defaultMaximumSamplingGap``.
+    public var maximumSamplingGap: Double?
+    /// Longest time from the window start to its first sample; `nil` uses
+    /// ``defaultMaximumSamplingGap``. Work that blocks the main thread as a transition
+    /// starts delays the first sample, so it is judged separately from interior gaps.
+    public var maximumLeadingGap: Double?
 
     public init(events: [ElementSelector] = [], stillElements: ElementSelector? = nil, tolerance: Double = 0.5, window: TimeWindow, minimumFrames: Int = 3) {
         self.events = events

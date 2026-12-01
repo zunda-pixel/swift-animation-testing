@@ -52,6 +52,31 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         #expect(Evaluator.evaluate(check, on: trace).status == .inconclusive)
     }
 
+    @Test func isInconclusiveWhenSamplesAroundAGapPass() {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .begin, at: 0.1)
+        builder.event("transition.open", .end, at: 0.4)
+        let title = { (time: Double) in [observed("title", x: paneX(time) + 20, y: 38), observed("divider", x: paneX(time), width: 1)] }
+        builder.addFrames(count: 12, title)
+        // 150 ms without samples in the middle of the open.
+        builder.addFrames(from: 0.35, count: 10, title)
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+    }
+
+    @Test func judgesTheDelayBeforeTheFirstSampleSeparately() {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .begin, at: 0.1)
+        builder.event("transition.open", .end, at: 0.4)
+        let title = { (time: Double) in [observed("title", x: paneX(time) + 20, y: 38), observed("divider", x: paneX(time), width: 1)] }
+        builder.addFrames(count: 5, title)
+        // The first sample in the open arrives 70 ms after it begins.
+        builder.addFrames(from: 0.17, count: 20, title)
+        guard case let .relativePosition(spec) = check.kind else { return }
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+        let tolerant = Check("title", .relativePosition(spec.sampling(leadingGap: 0.1)))
+        #expect(Evaluator.evaluate(tolerant, on: builder.build()).status == .pass)
+    }
+
     @Test func isInconclusiveWhenTheWindowAnchorIsMissing() {
         var builder = openTrace()
         builder.events.removeAll { $0.name == "transition.open" }
@@ -94,8 +119,19 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         builder.addFrames(count: 5) { time in [observed("bubble", x: 0, y: time * 100)] }
         // A 250 ms stall during steady 100 pt/s motion is not a jump.
         builder.addFrames(from: 0.32, count: 5) { time in [observed("bubble", x: 0, y: time * 100)] }
+        var continuity = Continuity(elements: "bubble", edge: .minY, maximumSpeed: 120, allowance: 0.5, window: .wholeTrace, minimumCoverage: 0)
+        continuity.maximumSamplingGap = 0.3
+        #expect(Evaluator.evaluate(Check("stall", .continuity(continuity)), on: builder.build()).status == .pass)
+    }
+
+    @Test func treatsAnUnsampledIntervalAsMissingEvidence() {
+        var builder = TraceBuilder()
+        builder.addFrames(count: 5) { time in [observed("bubble", x: 0, y: time * 100)] }
+        builder.addFrames(from: 0.32, count: 5) { time in [observed("bubble", x: 0, y: time * 100)] }
         let check = Check("stall", .continuity(Continuity(elements: "bubble", edge: .minY, maximumSpeed: 120, allowance: 0.5, window: .wholeTrace, minimumCoverage: 0)))
-        #expect(Evaluator.evaluate(check, on: builder.build()).status == .pass)
+        let result = Evaluator.evaluate(check, on: builder.build())
+        #expect(result.status == .inconclusive)
+        #expect(result.summary.contains("not observed"))
     }
 }
 

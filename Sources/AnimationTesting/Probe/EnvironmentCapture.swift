@@ -10,8 +10,10 @@ public enum EnvironmentCapture {
         let simulatorModel = process.environment["SIMULATOR_MODEL_IDENTIFIER"]
         let traits = window?.traitCollection ?? UITraitCollection.current
         let screen = window?.windowScene?.screen
+        // Read the battery state without changing the app's own monitoring setting.
+        let wasMonitoringBattery = device.isBatteryMonitoringEnabled
         device.isBatteryMonitoringEnabled = true
-        defer { device.isBatteryMonitoringEnabled = false }
+        defer { device.isBatteryMonitoringEnabled = wasMonitoringBattery }
         var notes: [String: String] = [:]
         if let name = process.environment["SIMULATOR_DEVICE_NAME"] { notes["simulatorDeviceName"] = name }
         if let orientation = window?.windowScene?.effectiveGeometry.interfaceOrientation {

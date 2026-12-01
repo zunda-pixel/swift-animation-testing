@@ -47,9 +47,10 @@ private func easeInOut(_ x: Double) -> Double {
     @Test func labeledSamplesDoNotCountAsCadenceFrames() {
         var builder = scrubTrace(linear: true, observedCurve: { $0 })
         builder.addFrames(from: 1.5, count: 5) { _ in [observed("divider", x: 400)] }
-        let continuity = Check("steady", .continuity(Continuity(elements: "divider", edge: .minX, maximumSpeed: 10, allowance: 1, window: .wholeTrace, minimumCoverage: 0)))
+        var spec = Continuity(elements: "divider", edge: .minX, maximumSpeed: 10, allowance: 1, window: .wholeTrace, minimumCoverage: 0)
+        spec.maximumSamplingGap = 2
         // Labeled scrub samples are skipped, so only the cadence step from 860 to 400 pt is judged.
-        let result = Evaluator.evaluate(continuity, on: builder.build())
+        let result = Evaluator.evaluate(Check("steady", .continuity(spec)), on: builder.build())
         #expect(result.findings.count == 1)
     }
 

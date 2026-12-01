@@ -182,6 +182,17 @@ In XCTest, `AnimationXCTest.assertPasses(report)` fails for every required check
 | `scrubProgress` | Display after setting a paused animator's progress |
 | `eventSequence` | Ordered events, such as animator state transitions |
 
+Geometry checks (`relativePosition`, `continuity`, `visibility`, `noOverlap` and `quiescence`
+with still elements) are `inconclusive` when part of their window was not sampled: an interval
+between display-link samples longer than `maximumSamplingGap`, or a delay from the window start
+to the first sample longer than `maximumLeadingGap` (both 50 ms by default). Passing samples on
+either side of an unsampled interval are not evidence about it. Set the limits with
+`.sampling(leadingGap:interiorGap:)` from measured normal runs; work that blocks the main thread
+as a transition starts usually delays only the first sample.
+
+The video alignment error bound is the largest distance of any marker transition's offset from
+the chosen median offset, plus one video frame.
+
 Each result is `pass`, `fail`, `inconclusive` or `unsupported`. A check can name a
 `precondition` event sequence, for example an interruption that must land inside a transition;
 when the run did not produce it the result is `inconclusive`. Missing anchors, low tracking

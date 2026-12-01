@@ -32,8 +32,9 @@ public enum VideoSyncEstimator {
     /// Aligns the trace clock with the video clock from marker transitions.
     ///
     /// Each transition gives one offset (trace time − video time). The offset is
-    /// their median. The error bound is half their spread plus one video frame,
-    /// because a transition can land anywhere within the frame that first shows it.
+    /// their median. The error bound is the largest distance of any transition's
+    /// offset from that median, plus one video frame, because a transition can land
+    /// anywhere within the frame that first shows it.
     public static func estimate(
         markers: [SyncMarker], edges: [VideoMarkerEdge], videoPath: String, frameCount: Int, medianFrameInterval: Double
     ) throws -> VideoSyncRecord {
@@ -52,9 +53,9 @@ public enum VideoSyncEstimator {
         let median = offsets.count.isMultiple(of: 2)
             ? (offsets[offsets.count / 2 - 1] + offsets[offsets.count / 2]) / 2
             : offsets[offsets.count / 2]
-        let spread = (offsets.last ?? 0) - (offsets.first ?? 0)
+        let deviation = offsets.map { abs($0 - median) }.max() ?? 0
         return VideoSyncRecord(
-            videoPath: videoPath, offset: median, errorBound: spread / 2 + medianFrameInterval,
+            videoPath: videoPath, offset: median, errorBound: deviation + medianFrameInterval,
             matchedEdges: videoEdges.count, videoFrameCount: frameCount, videoMedianFrameInterval: medianFrameInterval
         )
     }

@@ -74,6 +74,19 @@ import Testing
         #expect(sync.errorBound >= 1.0 / 60)
     }
 
+    @Test func boundsErrorAroundTheMedianForSkewedOffsets() throws {
+        // Offsets 0, 0, 0 and 0.1 s: the median is 0, and one transition is 100 ms away from it.
+        let edges = [
+            VideoMarkerEdge(kind: .appeared, videoTime: 0.0, frameIndex: 0),
+            VideoMarkerEdge(kind: .disappeared, videoTime: 0.15, frameIndex: 9),
+            VideoMarkerEdge(kind: .appeared, videoTime: 2.6, frameIndex: 156),
+            VideoMarkerEdge(kind: .disappeared, videoTime: 2.65, frameIndex: 159),
+        ]
+        let sync = try VideoSyncEstimator.estimate(markers: markers, edges: edges, videoPath: "v", frameCount: 200, medianFrameInterval: 1.0 / 60)
+        #expect(sync.offset == 0)
+        #expect(abs(sync.errorBound - (0.1 + 1.0 / 60)) < 1e-9)
+    }
+
     @Test func refusesMismatchedTransitions() {
         let edges = [VideoMarkerEdge(kind: .appeared, videoTime: 1, frameIndex: 60)]
         #expect(throws: VideoSyncError.edgeCountMismatch(markers: 4, edges: 1)) {
