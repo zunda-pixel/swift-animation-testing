@@ -257,3 +257,20 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         #expect(Evaluator.evaluate(check, on: openTrace().build()).status == .inconclusive)
     }
 }
+
+@Suite struct PreconditionTests {
+    @Test func unmetPreconditionIsInconclusiveNotFail() {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .begin, at: 0.1)
+        builder.event("transition.open", .end, at: 0.4)
+        builder.event("state", .state, at: 0.9, input: ["orientation": "portrait"])
+        let precondition = EventSequence([
+            .init("transition.open"), .init("state", ["orientation": "portrait"]), .init("transition.open"),
+        ])
+        let check = Check("kept", requirements: Requirements(precondition: precondition),
+                          .finalState(FinalState(at: .traceEnd, state: ["orientation": "landscape"])))
+        let result = Evaluator.evaluate(check, on: builder.build())
+        #expect(result.status == .inconclusive)
+        #expect(result.summary.contains("precondition"))
+    }
+}

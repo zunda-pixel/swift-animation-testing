@@ -144,6 +144,13 @@ public enum Evaluator {
         if trace.completion.status != .finished {
             return (.inconclusive, "The scenario did not finish: \(trace.completion.status.rawValue) \(trace.completion.detail ?? "").")
         }
+        if let precondition = requirements.precondition {
+            let outcome = Context(trace: trace).eventSequence(precondition)
+            if outcome.status != .pass {
+                let detail = outcome.findings.first.map { " Expected \($0.expected); \($0.actual)." } ?? ""
+                return (.inconclusive, "Scenario precondition not met: \(outcome.summary)\(detail)")
+            }
+        }
         return nil
     }
 }

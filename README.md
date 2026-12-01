@@ -175,7 +175,9 @@ In XCTest, `AnimationXCTest.assertPasses(report)` fails for every required check
 | `scrubProgress` | Display after setting a paused animator's progress |
 | `eventSequence` | Ordered events, such as animator state transitions |
 
-Each result is `pass`, `fail`, `inconclusive` or `unsupported`. Missing anchors, low tracking
+Each result is `pass`, `fail`, `inconclusive` or `unsupported`. A check can name a
+`precondition` event sequence, for example an interruption that must land inside a transition;
+when the run did not produce it the result is `inconclusive`. Missing anchors, low tracking
 coverage, absent instrumentation, unknown Slow Animations state when a check needs it, an
 unfinished scenario and insufficient video alignment are `inconclusive`. A check that needs a
 physical device is `unsupported` on a simulator trace. None of these count as a pass. Required

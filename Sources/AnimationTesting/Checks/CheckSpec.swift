@@ -54,15 +54,20 @@ public struct Requirements: Codable, Sendable, Equatable {
     public var runKind: RunKind?
     /// Requires a video alignment with at most this error, in seconds.
     public var maximumVideoSyncError: Double?
+    /// Events the scenario must have produced, such as an interruption landing inside a
+    /// transition. When they are missing the run did not test what it meant to, so the
+    /// check is inconclusive rather than failed.
+    public var precondition: EventSequence?
 
     public init(
         device: Device = .any, slowAnimations: SlowAnimations = .any,
-        runKind: RunKind? = nil, maximumVideoSyncError: Double? = nil
+        runKind: RunKind? = nil, maximumVideoSyncError: Double? = nil, precondition: EventSequence? = nil
     ) {
         self.device = device
         self.slowAnimations = slowAnimations
         self.runKind = runKind
         self.maximumVideoSyncError = maximumVideoSyncError
+        self.precondition = precondition
     }
 
     public init(from decoder: any Decoder) throws {
@@ -71,6 +76,7 @@ public struct Requirements: Codable, Sendable, Equatable {
         slowAnimations = try container.decodeIfPresent(SlowAnimations.self, forKey: .slowAnimations) ?? .any
         runKind = try container.decodeIfPresent(RunKind.self, forKey: .runKind)
         maximumVideoSyncError = try container.decodeIfPresent(Double.self, forKey: .maximumVideoSyncError)
+        precondition = try container.decodeIfPresent(EventSequence.self, forKey: .precondition)
     }
 }
 
