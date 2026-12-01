@@ -12,6 +12,17 @@ public struct XCTraceSignpost: Codable, Sendable, Equatable {
     public var category: String
     public var message: String
     public var process: String
+
+    public init(time: UInt64, eventType: String, identifier: String, name: String, subsystem: String, category: String, message: String, process: String) {
+        self.time = time
+        self.eventType = eventType
+        self.identifier = identifier
+        self.name = name
+        self.subsystem = subsystem
+        self.category = category
+        self.message = message
+        self.process = process
+    }
 }
 
 public struct XCTraceInterval: Codable, Sendable, Equatable {

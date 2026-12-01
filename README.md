@@ -152,7 +152,14 @@ swift build
 .build/debug/animation-testing sync --trace trace.json --video recording.mp4
 .build/debug/animation-testing evaluate --trace trace.json --suite suite.json --report-dir report
 .build/debug/animation-testing signposts --xctrace run.trace --subsystem com.example.app
+.build/debug/animation-testing import-instruments --trace trace.json --xctrace run.trace \
+    --anchor transition.open --subsystem com.example.app --process MyApp
 ```
+
+`import-instruments` exports the `hitches` and `potential-hangs` tables (or any `--schema`) from
+an Animation Hitches recording and adds each row as an `instruments.<schema>` event, aligned on a
+signpost interval that both the app trace and the recording contain. Checks then judge them like
+app events, for example an `eventBudget` on `instruments.potential-hangs` inside the transition.
 
 Exit codes: 0 pass, 1 fail, 2 inconclusive or unsupported, 64 usage error, 65 data error.
 
@@ -195,8 +202,13 @@ checks decide the report; optional checks are reported without affecting the exi
   work with `measure`; read layout, commit and render-server work from Instruments. GPU
   composition and hitches come from `XCTHitchMetric`, `XCTOSSignpostMetric` animation intervals or
   the Animation Hitches template, on a physical device.
-- Instruments panes are not all exportable. `XCTraceSignposts` reads the `os-signpost` table that
-  `xctrace export` provides; other tables need manual analysis in Instruments.
+- Instruments panes are not all exportable. `xctrace export` provides tables such as
+  `os-signpost`, `hitches`, `hitches-renders`, `hitches-updates`, `potential-hangs` and
+  `displayed-surfaces-per-second` on a device; the Simulator recording has no hitch tables.
+  Anything without an exported table needs manual analysis in Instruments.
+- On an iPhone Duo in Release, an injected 120 ms main-thread block during a Core Animation
+  transition appeared as a 121 ms hang but produced no hitch inside the transition in 5 of 5
+  runs. Judge main-thread stalls with hang tables or callback intervals, not with hitches alone.
 - Slow Animations has no public query API. The probe measures a 1-second `UIView.animate` after
   250 ms and records the measured speed. Detection of the enabled state has not been verified.
 

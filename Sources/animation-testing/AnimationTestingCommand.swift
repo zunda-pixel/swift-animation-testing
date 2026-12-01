@@ -21,7 +21,7 @@ struct AnimationTestingCommand: AsyncParsableCommand {
         commandName: "animation-testing",
         abstract: "Evaluate animation traces, align screen recordings and read Instruments signposts.",
         discussion: "Exit codes: 0 pass, 1 fail, 2 inconclusive or unsupported, 64 usage error, 65 data error.",
-        subcommands: [Evaluate.self, Sync.self, Signposts.self, Summarize.self]
+        subcommands: [Evaluate.self, Sync.self, Signposts.self, ImportInstruments.self, Summarize.self]
     )
 }
 
@@ -131,6 +131,55 @@ struct Signposts: AsyncParsableCommand {
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                 try encoder.encode(Export(signposts: rows, intervals: intervals)).write(to: URL(fileURLWithPath: output))
             }
+            return 0
+        }
+    }
+}
+
+/// Runs `xctrace export` for one table and returns its XML.
+func exportXCTrace(_ path: String, xpath: String) async throws -> Data {
+    let result = try await Subprocess.run(
+        .name("xcrun"),
+        arguments: ["xctrace", "export", "--input", path, "--xpath", xpath],
+        output: .data(limit: 1 << 30),
+        error: .string(limit: 1 << 16)
+    )
+    guard result.terminationStatus.isSuccess else {
+        throw CLIError.data("xctrace export failed (\(result.terminationStatus)): \(result.standardError)")
+    }
+    return result.standardOutput
+}
+
+struct ImportInstruments: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "import-instruments",
+        abstract: "Add Instruments tables, such as hitches and potential hangs, to a trace as events.",
+        discussion: "The recordings are aligned on a signpost interval present in both. Imported rows become events named instruments.<schema>."
+    )
+
+    @Option(help: "Trace JSON written by the probe.") var trace: String
+    @Option(help: "Instruments .trace with the os_signpost instrument.") var xctrace: String
+    @Option(help: "Signpost interval present in both recordings.") var anchor: String
+    @Option(help: "Subsystem of the anchor signpost.") var subsystem: String
+    @Option(help: "Keep table rows whose process starts with this name.") var process: String?
+    @Option(help: "Table schemas to import; repeatable.") var schema: [String] = ["hitches", "potential-hangs"]
+    @Option(help: "Output trace; defaults to updating the input.") var output: String?
+
+    func run() async throws {
+        try await reportingDataErrors {
+            let input = try AnimationTrace.read(from: URL(fileURLWithPath: trace))
+            let signposts = try XCTraceSignposts.parse(try await exportXCTrace(xctrace, xpath: XCTraceSignposts.xpath))
+                .filter { $0.subsystem == subsystem }
+            var tables: [XCTraceTable] = []
+            for name in schema {
+                tables.append(try XCTraceTable.parse(try await exportXCTrace(xctrace, xpath: XCTraceTable.xpath(schema: name))))
+            }
+            let merged = try InstrumentsImport.merge(
+                into: input, signposts: signposts, tables: tables, anchor: anchor, process: process, source: xctrace
+            )
+            try merged.write(to: URL(fileURLWithPath: output ?? trace))
+            let counts = tables.map { "\($0.schema): \($0.rows.count) rows" }.joined(separator: ", ")
+            print("Imported \(counts) aligned on \(anchor).")
             return 0
         }
     }
