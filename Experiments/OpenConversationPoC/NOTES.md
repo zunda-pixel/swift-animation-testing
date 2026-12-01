@@ -40,3 +40,27 @@ app's temporary directory. None of this code ships in the library or the app.
 - Slow Animations detection: the calibration in `SlowAnimationsCalibration` reads about 1.0 at normal speed.
   Its reading with Slow Animations enabled was not checked in this experiment.
 - Physical device behavior, Release builds and hitch metrics. No physical iPhone was connected.
+
+## Property animator follow-up (same day)
+
+Run through the adapter in SidebarChatApp, with the open animation's production animator:
+
+- `fractionComplete` read-back: samples taken immediately after setting it still showed the
+  previous step (errors up to 143 pt). Samples after `CATransaction.flush()` and after the next
+  commit matched the expected progress with 0.0 pt error, for `scrubsLinearly` true (linear) and
+  false (ease-in-out curve). The adapter records all three; checks use the next-commit sample.
+- State transitions recorded with the reverse-and-resume mode: inactive → active running →
+  active paused → reversed running → forward running → completion at `.end` → inactive. Inside
+  the completion handler `state` returned raw value 5, outside the public enum, with
+  `isRunning` true.
+- The driver must outlive the hub's claim. A weakly held driver was deallocated after handing
+  over, so its completion record was lost; it is now retained by the animator's completion handler.
+- Replacing `UIView.animate` with `UIViewPropertyAnimator(duration:curve:)` and
+  `startAnimation()` changed layout: an extra layout pass at an intermediate width produced 140
+  message measurements (84 repeats) and a 424 ms median open, against 28 measurements and 378 ms.
+  `runningPropertyAnimator` with the original options matched the original in 3 runs (28
+  measurements, 371–379 ms), so the app uses it and registers it with `adopt`.
+- During a paused or reversed animator, the navigation title does not follow the panes: UIKit
+  animates the title on its own clock. During the reversal, presentation and video also disagreed
+  for the title, and pane positions could not be located in the video, so geometry inside a
+  reversal is treated as presentation-only.
