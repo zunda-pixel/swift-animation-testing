@@ -1,0 +1,439 @@
+/// A serializable set of checks to evaluate against a trace.
+public struct CheckSuite: Codable, Sendable, Equatable {
+    public var id: String
+    public var checks: [Check]
+
+    public init(id: String, checks: [Check]) {
+        self.id = id
+        self.checks = checks
+    }
+}
+
+public struct Check: Codable, Sendable, Equatable {
+    public var id: String
+    /// A required check that is not `pass` makes the suite unsuccessful.
+    public var required: Bool
+    public var requirements: Requirements
+    public var kind: CheckKind
+
+    public init(_ id: String, required: Bool = true, requirements: Requirements = .init(), _ kind: CheckKind) {
+        self.id = id
+        self.required = required
+        self.requirements = requirements
+        self.kind = kind
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, required, requirements, type }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        required = try container.decodeIfPresent(Bool.self, forKey: .required) ?? true
+        requirements = try container.decodeIfPresent(Requirements.self, forKey: .requirements) ?? .init()
+        let type = try container.decode(String.self, forKey: .type)
+        kind = try CheckKind(type: type, decoder: decoder)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(required, forKey: .required)
+        try container.encode(requirements, forKey: .requirements)
+        try container.encode(kind.type, forKey: .type)
+        try kind.encodePayload(to: encoder)
+    }
+}
+
+/// Conditions under which a check can produce a meaningful result.
+public struct Requirements: Codable, Sendable, Equatable {
+    public enum Device: String, Codable, Sendable { case any, physical, simulator }
+    public enum SlowAnimations: String, Codable, Sendable { case any, disabled, enabled }
+
+    public var device: Device
+    public var slowAnimations: SlowAnimations
+    public var runKind: RunKind?
+    /// Requires a video alignment with at most this error, in seconds.
+    public var maximumVideoSyncError: Double?
+
+    public init(
+        device: Device = .any, slowAnimations: SlowAnimations = .any,
+        runKind: RunKind? = nil, maximumVideoSyncError: Double? = nil
+    ) {
+        self.device = device
+        self.slowAnimations = slowAnimations
+        self.runKind = runKind
+        self.maximumVideoSyncError = maximumVideoSyncError
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        device = try container.decodeIfPresent(Device.self, forKey: .device) ?? .any
+        slowAnimations = try container.decodeIfPresent(SlowAnimations.self, forKey: .slowAnimations) ?? .any
+        runKind = try container.decodeIfPresent(RunKind.self, forKey: .runKind)
+        maximumVideoSyncError = try container.decodeIfPresent(Double.self, forKey: .maximumVideoSyncError)
+    }
+}
+
+public enum CheckKind: Sendable, Equatable {
+    case relativePosition(RelativePosition)
+    case continuity(Continuity)
+    case visibility(Visibility)
+    case noOverlap(NoOverlap)
+    case finalState(FinalState)
+    case eventBudget(EventBudget)
+    case quiescence(Quiescence)
+    case callbackGaps(CallbackGaps)
+    case intervalDuration(IntervalDuration)
+
+    var type: String {
+        switch self {
+        case .relativePosition: "relativePosition"
+        case .continuity: "continuity"
+        case .visibility: "visibility"
+        case .noOverlap: "noOverlap"
+        case .finalState: "finalState"
+        case .eventBudget: "eventBudget"
+        case .quiescence: "quiescence"
+        case .callbackGaps: "callbackGaps"
+        case .intervalDuration: "intervalDuration"
+        }
+    }
+
+    init(type: String, decoder: any Decoder) throws {
+        switch type {
+        case "relativePosition": self = try .relativePosition(.init(from: decoder))
+        case "continuity": self = try .continuity(.init(from: decoder))
+        case "visibility": self = try .visibility(.init(from: decoder))
+        case "noOverlap": self = try .noOverlap(.init(from: decoder))
+        case "finalState": self = try .finalState(.init(from: decoder))
+        case "eventBudget": self = try .eventBudget(.init(from: decoder))
+        case "quiescence": self = try .quiescence(.init(from: decoder))
+        case "callbackGaps": self = try .callbackGaps(.init(from: decoder))
+        case "intervalDuration": self = try .intervalDuration(.init(from: decoder))
+        default:
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown check type \(type)"))
+        }
+    }
+
+    func encodePayload(to encoder: any Encoder) throws {
+        switch self {
+        case let .relativePosition(value): try value.encode(to: encoder)
+        case let .continuity(value): try value.encode(to: encoder)
+        case let .visibility(value): try value.encode(to: encoder)
+        case let .noOverlap(value): try value.encode(to: encoder)
+        case let .finalState(value): try value.encode(to: encoder)
+        case let .eventBudget(value): try value.encode(to: encoder)
+        case let .quiescence(value): try value.encode(to: encoder)
+        case let .callbackGaps(value): try value.encode(to: encoder)
+        case let .intervalDuration(value): try value.encode(to: encoder)
+        }
+    }
+}
+
+// MARK: - Time windows
+
+/// A point in a trace, relative to the trace bounds or to an event.
+public struct TimeAnchor: Codable, Sendable, Equatable {
+    public enum Reference: String, Codable, Sendable { case traceStart, traceEnd, event }
+
+    public var reference: Reference
+    public var event: String?
+    public var kind: EventRecord.Kind?
+    /// Zero-based occurrence. Negative values count from the last occurrence.
+    public var occurrence: Int
+    public var offset: Double
+
+    public init(reference: Reference, event: String? = nil, kind: EventRecord.Kind? = nil, occurrence: Int = 0, offset: Double = 0) {
+        self.reference = reference
+        self.event = event
+        self.kind = kind
+        self.occurrence = occurrence
+        self.offset = offset
+    }
+
+    public static let traceStart = TimeAnchor(reference: .traceStart)
+    public static let traceEnd = TimeAnchor(reference: .traceEnd)
+
+    public static func event(_ name: String, _ kind: EventRecord.Kind? = nil, occurrence: Int = 0, offset: Double = 0) -> TimeAnchor {
+        TimeAnchor(reference: .event, event: name, kind: kind, occurrence: occurrence, offset: offset)
+    }
+
+    public func offset(by seconds: Double) -> TimeAnchor {
+        var anchor = self
+        anchor.offset += seconds
+        return anchor
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        reference = try container.decode(Reference.self, forKey: .reference)
+        event = try container.decodeIfPresent(String.self, forKey: .event)
+        kind = try container.decodeIfPresent(EventRecord.Kind.self, forKey: .kind)
+        occurrence = try container.decodeIfPresent(Int.self, forKey: .occurrence) ?? 0
+        offset = try container.decodeIfPresent(Double.self, forKey: .offset) ?? 0
+    }
+}
+
+public struct TimeWindow: Codable, Sendable, Equatable {
+    public var start: TimeAnchor
+    public var end: TimeAnchor
+
+    public init(from start: TimeAnchor, to end: TimeAnchor) {
+        self.start = start
+        self.end = end
+    }
+
+    public static let wholeTrace = TimeWindow(from: .traceStart, to: .traceEnd)
+}
+
+/// An element ID, or a prefix ending in `*`.
+public struct ElementSelector: Codable, Sendable, Equatable, ExpressibleByStringLiteral {
+    public var pattern: String
+
+    public init(_ pattern: String) { self.pattern = pattern }
+    public init(stringLiteral value: String) { pattern = value }
+
+    public init(from decoder: any Decoder) throws {
+        pattern = try decoder.singleValueContainer().decode(String.self)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(pattern)
+    }
+
+    public func matches(_ id: String) -> Bool {
+        if pattern.hasSuffix("*") { return id.hasPrefix(pattern.dropLast()) }
+        return id == pattern
+    }
+}
+
+public enum Edge: String, Codable, Sendable {
+    case minX, maxX, midX, minY, maxY, midY, width, height
+
+    public func value(of rect: Rect) -> Double {
+        switch self {
+        case .minX: rect.minX
+        case .maxX: rect.maxX
+        case .midX: rect.midX
+        case .minY: rect.minY
+        case .maxY: rect.maxY
+        case .midY: rect.midY
+        case .width: rect.width
+        case .height: rect.height
+        }
+    }
+}
+
+// MARK: - Check payloads
+
+/// Keeps the distance between two edges constant, for example a title that follows its pane.
+public struct RelativePosition: Codable, Sendable, Equatable {
+    public enum Expected: Codable, Sendable, Equatable {
+        /// The distance at the last frame in the window where both are observed.
+        case final
+        /// The distance at the first such frame.
+        case initial
+        case value(Double)
+    }
+
+    public var subject: String
+    public var subjectEdge: Edge
+    public var reference: String
+    public var referenceEdge: Edge
+    public var expected: Expected
+    public var tolerance: Double
+    public var window: TimeWindow
+    /// Fraction of frames in the window that must observe both elements.
+    public var minimumCoverage: Double
+    public var minimumFrames: Int
+
+    public init(
+        subject: String, _ subjectEdge: Edge, reference: String, _ referenceEdge: Edge,
+        expected: Expected = .final, tolerance: Double, window: TimeWindow,
+        minimumCoverage: Double = 0.9, minimumFrames: Int = 3
+    ) {
+        self.subject = subject
+        self.subjectEdge = subjectEdge
+        self.reference = reference
+        self.referenceEdge = referenceEdge
+        self.expected = expected
+        self.tolerance = tolerance
+        self.window = window
+        self.minimumCoverage = minimumCoverage
+        self.minimumFrames = minimumFrames
+    }
+}
+
+/// Flags position changes faster than the allowed speed. A spring overshoot that
+/// moves within the allowed speed passes.
+public struct Continuity: Codable, Sendable, Equatable {
+    public var elements: ElementSelector
+    public var edge: Edge
+    /// Allowed continuous speed in points per second.
+    public var maximumSpeed: Double
+    /// Allowed change per step regardless of elapsed time, in points.
+    public var allowance: Double
+    public var window: TimeWindow
+    public var minimumCoverage: Double
+    public var minimumFrames: Int
+
+    public init(
+        elements: ElementSelector, edge: Edge, maximumSpeed: Double, allowance: Double,
+        window: TimeWindow, minimumCoverage: Double = 0.9, minimumFrames: Int = 3
+    ) {
+        self.elements = elements
+        self.edge = edge
+        self.maximumSpeed = maximumSpeed
+        self.allowance = allowance
+        self.window = window
+        self.minimumCoverage = minimumCoverage
+        self.minimumFrames = minimumFrames
+    }
+}
+
+/// Elements present at the start of the window stay visible and unclipped through it.
+public struct Visibility: Codable, Sendable, Equatable {
+    public var elements: ElementSelector
+    public var window: TimeWindow
+    public var minimumOpacity: Double
+    /// Element that must contain the subject, or `window` for the window bounds.
+    public var container: String?
+    public var tolerance: Double
+    /// Fraction of `notFound` observations treated as tracking failure rather than disappearance.
+    public var maximumNotFoundFraction: Double
+    public var minimumFrames: Int
+
+    public init(
+        elements: ElementSelector, window: TimeWindow, minimumOpacity: Double = 0.99,
+        container: String? = nil, tolerance: Double = 0.5, maximumNotFoundFraction: Double = 0.1, minimumFrames: Int = 3
+    ) {
+        self.elements = elements
+        self.window = window
+        self.minimumOpacity = minimumOpacity
+        self.container = container
+        self.tolerance = tolerance
+        self.maximumNotFoundFraction = maximumNotFoundFraction
+        self.minimumFrames = minimumFrames
+    }
+}
+
+public struct NoOverlap: Codable, Sendable, Equatable {
+    public var elements: ElementSelector
+    public var window: TimeWindow
+    /// Overlap along both axes below this many points is ignored.
+    public var tolerance: Double
+    public var minimumFrames: Int
+
+    public init(elements: ElementSelector, window: TimeWindow, tolerance: Double = 0.5, minimumFrames: Int = 3) {
+        self.elements = elements
+        self.window = window
+        self.tolerance = tolerance
+        self.minimumFrames = minimumFrames
+    }
+}
+
+public struct ElementExpectation: Codable, Sendable, Equatable {
+    public var id: String
+    public var visible: Bool?
+    public var frame: Rect?
+    public var tolerance: Double
+
+    public init(id: String, visible: Bool? = nil, frame: Rect? = nil, tolerance: Double = 1) {
+        self.id = id
+        self.visible = visible
+        self.frame = frame
+        self.tolerance = tolerance
+    }
+}
+
+/// App state and element geometry at a point in time, typically after an interruption settles.
+public struct FinalState: Codable, Sendable, Equatable {
+    public var at: TimeAnchor
+    /// Name of the state events to read.
+    public var stateEvent: String
+    public var state: [String: String]
+    public var elements: [ElementExpectation]
+    /// The state must be unchanged for this long before `at`, so a late completion is caught.
+    public var stableFor: Double
+
+    public init(at: TimeAnchor, stateEvent: String = "state", state: [String: String] = [:], elements: [ElementExpectation] = [], stableFor: Double = 0) {
+        self.at = at
+        self.stateEvent = stateEvent
+        self.state = state
+        self.elements = elements
+        self.stableFor = stableFor
+    }
+}
+
+/// Limits how often and how long named work runs, and flags repeated work with identical inputs.
+public struct EventBudget: Codable, Sendable, Equatable {
+    public var name: ElementSelector
+    public var window: TimeWindow
+    public var maximumCount: Int?
+    public var maximumTotalDuration: Double?
+    /// Input keys that identify the work. `nil` uses all keys.
+    public var identityKeys: [String]?
+    /// Allowed repeats of an identical input.
+    public var maximumDuplicates: Int?
+    /// Fewer events than this means the instrumentation did not run: inconclusive.
+    public var minimumCount: Int
+
+    public init(
+        name: ElementSelector, window: TimeWindow, maximumCount: Int? = nil, maximumTotalDuration: Double? = nil,
+        identityKeys: [String]? = nil, maximumDuplicates: Int? = nil, minimumCount: Int = 0
+    ) {
+        self.name = name
+        self.window = window
+        self.maximumCount = maximumCount
+        self.maximumTotalDuration = maximumTotalDuration
+        self.identityKeys = identityKeys
+        self.maximumDuplicates = maximumDuplicates
+        self.minimumCount = minimumCount
+    }
+}
+
+/// Nothing named runs, and nothing tracked moves, inside the window.
+public struct Quiescence: Codable, Sendable, Equatable {
+    public var events: [ElementSelector]
+    public var stillElements: ElementSelector?
+    public var tolerance: Double
+    public var window: TimeWindow
+    public var minimumFrames: Int
+
+    public init(events: [ElementSelector] = [], stillElements: ElementSelector? = nil, tolerance: Double = 0.5, window: TimeWindow, minimumFrames: Int = 3) {
+        self.events = events
+        self.stillElements = stillElements
+        self.tolerance = tolerance
+        self.window = window
+        self.minimumFrames = minimumFrames
+    }
+}
+
+/// Main-thread display-link callback intervals. A long interval shows the main
+/// thread did not run; it is not a measurement of displayed-frame hitches.
+public struct CallbackGaps: Codable, Sendable, Equatable {
+    public var window: TimeWindow
+    public var maximumInterval: Double
+    public var minimumFrames: Int
+
+    public init(window: TimeWindow, maximumInterval: Double, minimumFrames: Int = 3) {
+        self.window = window
+        self.maximumInterval = maximumInterval
+        self.minimumFrames = minimumFrames
+    }
+}
+
+public struct IntervalDuration: Codable, Sendable, Equatable {
+    public var name: String
+    public var occurrence: Int
+    public var maximum: Double?
+    public var minimum: Double?
+
+    public init(name: String, occurrence: Int = 0, maximum: Double? = nil, minimum: Double? = nil) {
+        self.name = name
+        self.occurrence = occurrence
+        self.maximum = maximum
+        self.minimum = minimum
+    }
+}

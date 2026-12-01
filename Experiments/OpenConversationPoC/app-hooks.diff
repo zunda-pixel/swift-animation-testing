@@ -1,0 +1,72 @@
+diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatMessagesViewController.swift SidebarChatApp/ChatMessagesViewController.swift
+--- /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatMessagesViewController.swift	2026-12-01 22:51:29
++++ SidebarChatApp/ChatMessagesViewController.swift	2026-12-01 22:55:01
+@@ -405,6 +405,8 @@
+             sizingCell.updateSizingFont(compatibleWith: traitCollection)
+             configure(sizingCell, for: message(at: indexPath))
+         }
++        let pocStart = CACurrentMediaTime()
++        defer { PoC.shared.event("measure.message", ["item": "\(indexPath.item)", "width": "\(width)", "text": message(at: indexPath).text], duration: CACurrentMediaTime() - pocStart) }
+         let size = sizingCell.contentView.systemLayoutSizeFitting(
+             CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+             withHorizontalFittingPriority: .required,
+diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatSplitViewController.swift SidebarChatApp/ChatSplitViewController.swift
+--- /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatSplitViewController.swift	2026-12-01 22:51:29
++++ SidebarChatApp/ChatSplitViewController.swift	2026-12-01 22:55:01
+@@ -9,9 +9,9 @@
+         detailConversationID.flatMap { messageSession.conversation(withID: $0)?.title }
+     }
+     private let separator = UIView()
+-    private lazy var list = ChatListViewController(messageSession: messageSession)
++    lazy var list = ChatListViewController(messageSession: messageSession)
+     private let edgeScrollIndicator = ChatEdgeScrollIndicator()
+-    private let messages = ChatMessagesViewController()
++    let messages = ChatMessagesViewController()
+ 
+     var messageSession: ChatMessageSession { messages.messageSession }
+     var searchText: String { list.searchText }
+@@ -20,7 +20,7 @@
+         list.setSearchText(text)
+     }
+     private let detail = ChatDetailViewController()
+-    private var detailNavigation: ChatDetailNavigationController?
++    var detailNavigation: ChatDetailNavigationController?
+     private var titleAlignmentLink: CADisplayLink?
+     private weak var titleAlignmentControl: UIView?
+     private var alignsOutgoingTitle = false
+@@ -421,11 +421,13 @@
+             showConversation(id)
+             return
+         }
++        PoC.shared.begin("open")
+         UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+             self.showConversation(id)
+             self.view.layoutIfNeeded()
+             self.detailNavigation?.layoutTitle()
+         } completion: { [weak self] _ in
++            PoC.shared.end("open")
+             self?.stopTitleAlignment()
+             self?.updateScrollIndicator()
+         }
+diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatTabViewController.swift SidebarChatApp/ChatTabViewController.swift
+--- /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatTabViewController.swift	2026-12-01 22:51:29
++++ SidebarChatApp/ChatTabViewController.swift	2026-12-01 22:55:00
+@@ -2,7 +2,7 @@
+ import UIKitCorePrivate
+ 
+ final class ChatTabViewController: UINavigationController, UITabBarController.Sidebar.Delegate {
+-    private let chat = ChatSplitViewController()
++    let chat = ChatSplitViewController()
+     private lazy var compactList = ChatListViewController(searchAtTop: true, messageSession: chat.messageSession)
+     private let compactMessages = ChatMessagesViewController()
+     private lazy var compactListPane = ChatInputPane(content: compactList)
+diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/SceneDelegate.swift SidebarChatApp/SceneDelegate.swift
+--- /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/SceneDelegate.swift	2026-12-01 22:51:29
++++ SidebarChatApp/SceneDelegate.swift	2026-12-01 22:55:01
+@@ -32,5 +32,6 @@
+         window.rootViewController = ConversationTabBarController.makeDefault()
+         self.window = window
+         window.makeKeyAndVisible()
++        PoC.shared.startIfRequested(window: window)
+     }
+ }
