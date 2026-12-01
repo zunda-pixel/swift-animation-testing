@@ -48,6 +48,7 @@ public final class AnimationProbe: InstrumentationSink {
     private var lastLinkTime: Double?
     private var slowAnimations = SlowAnimationsRecord(state: .unknown, measuredSpeed: nil, method: "not measured")
     private var isRunning = false
+    private var nextCommitRequests: [(label: String, completion: @MainActor (Int) -> Void)] = []
 
     public init(scenario: ScenarioRecord, configuration: Configuration) {
         self.scenario = scenario
@@ -161,15 +162,39 @@ public final class AnimationProbe: InstrumentationSink {
         pending = (time, link.targetTimestamp - clockOrigin)
     }
 
+    /// Samples tracked elements now, outside the display-link cadence. Returns the frame index.
+    @discardableResult
+    public func sampleNow(label: String) -> Int {
+        let time = now
+        return capture(time: time, target: time, label: label)
+    }
+
+    /// Samples tracked elements after the next Core Animation commit.
+    public func sampleAfterNextCommit(label: String, completion: @escaping @MainActor (Int) -> Void) {
+        nextCommitRequests.append((label, completion))
+    }
+
     private func afterCommit() {
+        let requests = nextCommitRequests
+        nextCommitRequests = []
+        for (label, completion) in requests {
+            let time = now
+            completion(capture(time: time, target: time, label: label))
+        }
         guard let pending else { return }
         self.pending = nil
         let start = CACurrentMediaTime()
+        capture(time: pending.time, target: pending.target, label: nil)
+        costs.append(CACurrentMediaTime() - start)
+    }
+
+    @discardableResult
+    private func capture(time: Double, target: Double, label: String?) -> Int {
         if let stateProvider {
             let state = stateProvider()
             if state != lastState {
                 lastState = state
-                events.append(EventRecord(time: pending.time, name: "state", kind: .state, input: state))
+                events.append(EventRecord(time: time, name: "state", kind: .state, input: state))
             }
         }
         var observations: [ElementObservation] = []
@@ -183,8 +208,9 @@ public final class AnimationProbe: InstrumentationSink {
                 }
             }
         }
-        frames.append(FrameRecord(index: frames.count, time: pending.time, targetTime: pending.target, observations: observations))
-        costs.append(CACurrentMediaTime() - start)
+        let index = frames.count
+        frames.append(FrameRecord(index: index, time: time, targetTime: target, observations: observations, label: label))
+        return index
     }
 
     private func observe(_ id: String, _ view: UIView?, windowLayer: CALayer) -> ElementObservation {

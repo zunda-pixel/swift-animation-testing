@@ -1,11 +1,11 @@
 #if os(macOS)
 import AnimationTesting
 import AVFoundation
+import Foundation
 import CoreMedia
 import CoreVideo
 
 /// Reads a screen recording and reports, per frame, whether the sync marker is visible.
-@available(macOS 26.0, *)
 enum VideoMarkerReader {
     struct Result {
         var presence: [(videoTime: Double, visible: Bool)]

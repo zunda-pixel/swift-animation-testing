@@ -84,6 +84,8 @@ public enum CheckKind: Sendable, Equatable {
     case quiescence(Quiescence)
     case callbackGaps(CallbackGaps)
     case intervalDuration(IntervalDuration)
+    case scrubProgress(ScrubProgress)
+    case eventSequence(EventSequence)
 
     var type: String {
         switch self {
@@ -96,6 +98,8 @@ public enum CheckKind: Sendable, Equatable {
         case .quiescence: "quiescence"
         case .callbackGaps: "callbackGaps"
         case .intervalDuration: "intervalDuration"
+        case .scrubProgress: "scrubProgress"
+        case .eventSequence: "eventSequence"
         }
     }
 
@@ -110,6 +114,8 @@ public enum CheckKind: Sendable, Equatable {
         case "quiescence": self = try .quiescence(.init(from: decoder))
         case "callbackGaps": self = try .callbackGaps(.init(from: decoder))
         case "intervalDuration": self = try .intervalDuration(.init(from: decoder))
+        case "scrubProgress": self = try .scrubProgress(.init(from: decoder))
+        case "eventSequence": self = try .eventSequence(.init(from: decoder))
         default:
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown check type \(type)"))
         }
@@ -126,6 +132,8 @@ public enum CheckKind: Sendable, Equatable {
         case let .quiescence(value): try value.encode(to: encoder)
         case let .callbackGaps(value): try value.encode(to: encoder)
         case let .intervalDuration(value): try value.encode(to: encoder)
+        case let .scrubProgress(value): try value.encode(to: encoder)
+        case let .eventSequence(value): try value.encode(to: encoder)
         }
     }
 }
@@ -294,11 +302,15 @@ public struct Continuity: Codable, Sendable, Equatable {
 
 /// Elements present at the start of the window stay visible and unclipped through it.
 public struct Visibility: Codable, Sendable, Equatable {
+    public enum Axes: String, Codable, Sendable { case both, horizontal, vertical }
+
     public var elements: ElementSelector
     public var window: TimeWindow
     public var minimumOpacity: Double
     /// Element that must contain the subject, or `window` for the window bounds.
     public var container: String?
+    /// Axes along which containment is required; `nil` means both. Scrolling content may extend vertically.
+    public var containerAxes: Axes?
     public var tolerance: Double
     /// Fraction of `notFound` observations treated as tracking failure rather than disappearance.
     public var maximumNotFoundFraction: Double
@@ -306,12 +318,14 @@ public struct Visibility: Codable, Sendable, Equatable {
 
     public init(
         elements: ElementSelector, window: TimeWindow, minimumOpacity: Double = 0.99,
-        container: String? = nil, tolerance: Double = 0.5, maximumNotFoundFraction: Double = 0.1, minimumFrames: Int = 3
+        container: String? = nil, containerAxes: Axes = .both, tolerance: Double = 0.5,
+        maximumNotFoundFraction: Double = 0.1, minimumFrames: Int = 3
     ) {
         self.elements = elements
         self.window = window
         self.minimumOpacity = minimumOpacity
         self.container = container
+        self.containerAxes = containerAxes
         self.tolerance = tolerance
         self.maximumNotFoundFraction = maximumNotFoundFraction
         self.minimumFrames = minimumFrames
@@ -415,12 +429,69 @@ public struct Quiescence: Codable, Sendable, Equatable {
 public struct CallbackGaps: Codable, Sendable, Equatable {
     public var window: TimeWindow
     public var maximumInterval: Double
+    /// Also judges the interval that ends at the first frame in the window, which
+    /// starts before the window and may belong to earlier work.
+    public var includesPrecedingInterval: Bool?
     public var minimumFrames: Int
 
-    public init(window: TimeWindow, maximumInterval: Double, minimumFrames: Int = 3) {
+    public init(window: TimeWindow, maximumInterval: Double, includesPrecedingInterval: Bool = false, minimumFrames: Int = 3) {
         self.window = window
         self.maximumInterval = maximumInterval
+        self.includesPrecedingInterval = includesPrecedingInterval
         self.minimumFrames = minimumFrames
+    }
+}
+
+/// Element positions sampled after setting a paused animator's `fractionComplete`
+/// follow the animator's progress mapping: linear when `scrubsLinearly` is true,
+/// otherwise the timing curve.
+public struct ScrubProgress: Codable, Sendable, Equatable {
+    public enum SamplePoint: String, Codable, Sendable {
+        case immediate = "frameImmediate"
+        case afterFlush = "frameAfterFlush"
+        case nextCommit = "frameNextCommit"
+    }
+
+    public var animator: String
+    public var element: String
+    public var edge: Edge
+    public var samplePoint: SamplePoint
+    /// Cubic Bézier control points x1, y1, x2, y2 of the animator's curve.
+    public var curve: [Double]
+    public var tolerance: Double
+
+    public init(animator: String, element: String, edge: Edge, samplePoint: SamplePoint = .nextCommit,
+                curve: [Double] = ScrubProgress.easeInOut, tolerance: Double) {
+        self.animator = animator
+        self.element = element
+        self.edge = edge
+        self.samplePoint = samplePoint
+        self.curve = curve
+        self.tolerance = tolerance
+    }
+
+    public static let easeInOut = [0.42, 0, 0.58, 1]
+    public static let linear = [0, 0, 1, 1]
+}
+
+/// Events appear in this order. Other events may come between them.
+public struct EventSequence: Codable, Sendable, Equatable {
+    public struct Matcher: Codable, Sendable, Equatable {
+        public var name: String
+        public var input: [String: String]
+
+        public init(_ name: String, _ input: [String: String] = [:]) {
+            self.name = name
+            self.input = input
+        }
+    }
+
+    public var expected: [Matcher]
+    public var window: TimeWindow
+
+    public init(_ expected: [Matcher], window: TimeWindow = .wholeTrace) {
+        self.expected = expected
+        self.window = window
     }
 }
 

@@ -41,8 +41,11 @@ struct Context {
         return .success((start, end))
     }
 
+    /// Display-link frames only. Labeled on-demand samples are read by index where a check asks for them.
+    var cadenceFrames: [FrameRecord] { trace.frames.filter { $0.label == nil } }
+
     func frames(in window: (start: Double, end: Double)) -> [FrameRecord] {
-        trace.frames.filter { $0.time >= window.start && $0.time <= window.end }
+        cadenceFrames.filter { $0.time >= window.start && $0.time <= window.end }
     }
 
     /// Sampling gaps that overlap the window, which make geometry checks unreliable.
@@ -210,8 +213,9 @@ struct Context {
                     continue
                 }
                 let t = spec.tolerance
-                if rect.minX < containerRect.minX - t || rect.maxX > containerRect.maxX + t
-                    || rect.minY < containerRect.minY - t || rect.maxY > containerRect.maxY + t {
+                let outsideX = rect.minX < containerRect.minX - t || rect.maxX > containerRect.maxX + t
+                let outsideY = rect.minY < containerRect.minY - t || rect.maxY > containerRect.maxY + t
+                if (spec.containerAxes != .vertical && outsideX) || (spec.containerAxes != .horizontal && outsideY) {
                     fail(
                         "x \(format(rect.minX, digits: 1))…\(format(rect.maxX, digits: 1)), y \(format(rect.minY, digits: 1))…\(format(rect.maxY, digits: 1))",
                         "\(id) extended outside \(container) and may be clipped.",
@@ -312,7 +316,7 @@ struct Context {
             }
         }
         if !spec.elements.isEmpty {
-            guard let frame = trace.frames.last(where: { $0.time <= time }) else {
+            guard let frame = cadenceFrames.last(where: { $0.time <= time }) else {
                 return .inconclusive("No frame at or before \(format(time)) s.", window: (time, time))
             }
             for expectation in spec.elements {
@@ -464,11 +468,11 @@ struct Context {
         case let .success(value): window = value
         }
         // Include the frame before the window so a stall that starts at the window start is measured.
-        let all = trace.frames
+        let all = cadenceFrames
         guard let firstIndex = all.firstIndex(where: { $0.time >= window.start }) else {
             return .inconclusive("No frames in the window.", window: window, frames: 0)
         }
-        let slice = all[max(0, firstIndex - 1)...].prefix { $0.time <= window.end }
+        let slice = all[(spec.includesPrecedingInterval == true ? max(0, firstIndex - 1) : firstIndex)...].prefix { $0.time <= window.end }
         let frames = Array(slice)
         guard frames.count >= spec.minimumFrames else {
             return .inconclusive("Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.", window: window, frames: frames.count)
@@ -519,4 +523,103 @@ struct Context {
             window: (begin.time, end.time), frames: nil, findings: findings
         )
     }
+}
+
+// MARK: - Property animator checks
+
+extension Context {
+    func scrubProgress(_ spec: ScrubProgress) -> Outcome {
+        let scrubs = trace.events.filter { $0.name == "animator.scrub" && $0.input["animator"] == spec.animator }
+        guard spec.curve.count == 4 else { return .inconclusive("The curve needs four control-point values.") }
+        let samples: [(fraction: Double, linear: Bool, frame: FrameRecord, value: Double)] = scrubs.compactMap { event in
+            guard let fraction = event.input["fraction"].flatMap(Double.init),
+                  let index = event.input[spec.samplePoint.rawValue].flatMap(Int.init),
+                  trace.frames.indices.contains(index),
+                  let rect = trace.frames[index].observation(spec.element)?.frame else { return nil }
+            return (fraction, event.input["scrubsLinearly"] == "true", trace.frames[index], spec.edge.value(of: rect))
+        }
+        guard samples.count == scrubs.count, scrubs.count >= 3 else {
+            return .inconclusive("\(samples.count) of \(scrubs.count) scrub steps have \(spec.element) at \(spec.samplePoint.rawValue); at least 3 complete steps are needed.")
+        }
+        guard let start = samples.first(where: { $0.fraction == 0 }), let end = samples.first(where: { $0.fraction == 1 }) else {
+            return .inconclusive("Scrub steps must include fractions 0 and 1 to establish the range.")
+        }
+        guard abs(end.value - start.value) > spec.tolerance * 2 else {
+            return .inconclusive("\(spec.element).\(spec.edge.rawValue) moves only \(format(end.value - start.value, digits: 2)) pt between fractions 0 and 1.")
+        }
+        var findings: [Finding] = []
+        var worst = 0.0
+        for sample in samples {
+            let progress = sample.linear ? sample.fraction : bezierProgress(sample.fraction, spec.curve)
+            let expected = start.value + (end.value - start.value) * progress
+            let error = sample.value - expected
+            worst = max(worst, abs(error))
+            if abs(error) > spec.tolerance {
+                findings.append(Finding(
+                    time: sample.frame.time, frameIndex: sample.frame.index, elementID: spec.element,
+                    expected: "\(format(expected, digits: 2)) pt at fraction \(format(sample.fraction, digits: 3)) (\(sample.linear ? "linear" : "curve") progress \(format(progress, digits: 3)))",
+                    actual: "\(format(sample.value, digits: 2)) pt",
+                    message: "The display after setting fractionComplete does not match the animator's progress."
+                ))
+            }
+        }
+        let summary = findings.isEmpty
+            ? "\(samples.count) scrub steps matched within \(format(spec.tolerance, digits: 2)) pt (worst \(format(worst, digits: 2)) pt) at \(spec.samplePoint.rawValue)."
+            : "\(findings.count) of \(samples.count) scrub steps deviated by up to \(format(worst, digits: 2)) pt at \(spec.samplePoint.rawValue)."
+        return Outcome(status: findings.isEmpty ? .pass : .fail, summary: summary, window: nil, frames: samples.count, findings: findings)
+    }
+
+    func eventSequence(_ spec: EventSequence) -> Outcome {
+        let window: (start: Double, end: Double)
+        switch resolve(spec.window) {
+        case let .failure(outcome): return outcome
+        case let .success(value): window = value
+        }
+        let names = Set(spec.expected.map(\.name))
+        let events = trace.events.filter { names.contains($0.name) && $0.time >= window.start && $0.time <= window.end }
+        guard !events.isEmpty else {
+            return .inconclusive("None of \(names.sorted().joined(separator: ", ")) was recorded; the instrumentation may not have run.", window: window)
+        }
+        var cursor = events.startIndex
+        for (position, matcher) in spec.expected.enumerated() {
+            guard let found = events[cursor...].firstIndex(where: { event in
+                event.name == matcher.name && matcher.input.allSatisfy { event.input[$0.key] == $0.value }
+            }) else {
+                let after = cursor > events.startIndex ? events[cursor - 1] : nil
+                let next = events[cursor...].first { $0.name == matcher.name }
+                return Outcome(
+                    status: .fail,
+                    summary: "Matched \(position) of \(spec.expected.count) expected events.",
+                    window: window, frames: nil,
+                    findings: [Finding(
+                        time: next?.time ?? after?.time ?? window.end, elementID: matcher.name,
+                        expected: "\(matcher.name) \(describe(matcher.input)) after \(after.map { "\($0.name) \(describe($0.input))" } ?? "the window start")",
+                        actual: next.map { "next \(matcher.name) was \(describe($0.input))" } ?? "no later \(matcher.name)",
+                        message: "The expected event sequence was not observed."
+                    )]
+                )
+            }
+            cursor = found + 1
+        }
+        return Outcome(status: .pass, summary: "All \(spec.expected.count) expected events appeared in order.", window: window, frames: nil)
+    }
+
+    private func describe(_ input: [String: String]) -> String {
+        input.isEmpty ? "" : "{" + input.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", ") + "}"
+    }
+}
+
+/// Progress of a cubic Bézier timing curve at time fraction `x`.
+func bezierProgress(_ x: Double, _ points: [Double]) -> Double {
+    let (x1, y1, x2, y2) = (points[0], points[1], points[2], points[3])
+    func coordinate(_ t: Double, _ a: Double, _ b: Double) -> Double {
+        let u = 1 - t
+        return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t
+    }
+    var low = 0.0, high = 1.0
+    for _ in 0..<60 {
+        let middle = (low + high) / 2
+        if coordinate(middle, x1, x2) < x { low = middle } else { high = middle }
+    }
+    return coordinate((low + high) / 2, y1, y2)
 }

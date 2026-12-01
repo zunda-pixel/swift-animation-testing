@@ -94,6 +94,8 @@ public enum Evaluator {
         case let .quiescence(spec): outcome = context.quiescence(spec)
         case let .callbackGaps(spec): outcome = context.callbackGaps(spec)
         case let .intervalDuration(spec): outcome = context.intervalDuration(spec)
+        case let .scrubProgress(spec): outcome = context.scrubProgress(spec)
+        case let .eventSequence(spec): outcome = context.eventSequence(spec)
         }
         result.status = outcome.status
         result.summary = outcome.summary

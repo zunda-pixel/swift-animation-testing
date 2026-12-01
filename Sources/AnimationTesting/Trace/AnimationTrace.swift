@@ -237,12 +237,16 @@ public struct FrameRecord: Codable, Sendable, Equatable {
     public var time: Double
     public var targetTime: Double
     public var observations: [ElementObservation]
+    /// Set for on-demand samples, such as after changing an animator's progress.
+    /// Labeled samples are not display-link frames.
+    public var label: String?
 
-    public init(index: Int, time: Double, targetTime: Double, observations: [ElementObservation]) {
+    public init(index: Int, time: Double, targetTime: Double, observations: [ElementObservation], label: String? = nil) {
         self.index = index
         self.time = time
         self.targetTime = targetTime
         self.observations = observations
+        self.label = label
     }
 
     public func observation(_ id: String) -> ElementObservation? {

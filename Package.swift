@@ -18,11 +18,16 @@ let package = Package(
     name: "swift-animation-testing",
     platforms: [
         .iOS("27.3"),
+        .macOS("27.3"),
     ],
     products: [
         .library(name: "AnimationTesting", targets: ["AnimationTesting"]),
         .library(name: "AnimationTestingXCTest", targets: ["AnimationTestingXCTest"]),
         .executable(name: "animation-testing", targets: ["animation-testing"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
+        .package(url: "https://github.com/swiftlang/swift-subprocess", from: "1.0.2"),
     ],
     targets: [
         .target(
@@ -36,7 +41,12 @@ let package = Package(
         ),
         .executableTarget(
             name: "animation-testing",
-            dependencies: ["AnimationTesting"],
+            dependencies: [
+                "AnimationTesting",
+                // The command runs on the macOS host only.
+                .product(name: "ArgumentParser", package: "swift-argument-parser", condition: .when(platforms: [.macOS])),
+                .product(name: "Subprocess", package: "swift-subprocess", condition: .when(platforms: [.macOS])),
+            ],
             swiftSettings: swiftSettings
         ),
         .testTarget(

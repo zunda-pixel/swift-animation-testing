@@ -1,0 +1,211 @@
+#if canImport(UIKit)
+public import UIKit
+
+/// The single place production code starts a `UIViewPropertyAnimator` that tests may control.
+///
+/// Production code builds its animator as usual and calls ``start(_:name:)`` instead of
+/// `startAnimation()`. With no driver attached, the hub starts the animator immediately
+/// and does nothing else. A scenario can claim the next animator with a given name, so
+/// tests drive the production animator rather than a reimplementation.
+@MainActor
+public final class PropertyAnimatorHub {
+    private let instrumentation: AnimationInstrumentation
+    private var claims: [String: PropertyAnimatorDriver] = [:]
+
+    public init(instrumentation: AnimationInstrumentation) {
+        self.instrumentation = instrumentation
+    }
+
+    public func start(_ animator: UIViewPropertyAnimator, name: String) {
+        instrumentation.event("animator.start", input: [
+            "animator": name,
+            "duration": "\(animator.duration)",
+            "scrubsLinearly": "\(animator.scrubsLinearly)",
+            "driven": "\(claims[name] != nil)",
+        ])
+        if let driver = claims.removeValue(forKey: name) {
+            driver.take(animator)
+        } else {
+            animator.startAnimation()
+        }
+    }
+
+    /// Hands the next animator started with `name` to `driver`.
+    public func claim(_ name: String, by driver: PropertyAnimatorDriver) {
+        claims[name] = driver
+    }
+}
+
+/// Drives a production `UIViewPropertyAnimator` in one verification mode and records
+/// its state transitions, completion position and the display after progress changes.
+@MainActor
+public final class PropertyAnimatorDriver {
+    public enum Finish: Sendable {
+        /// `continueAnimation` from the last fraction with the remaining duration.
+        case continueAnimation
+        /// `stopAnimation(false)` followed by `finishAnimation(at:)`.
+        case finish(at: UIViewAnimatingPosition)
+    }
+
+    public enum Mode: Sendable {
+        /// Starts the animator normally.
+        case play
+        /// Pauses, then holds each fraction for `hold` seconds before finishing.
+        case scrub(fractions: [CGFloat], hold: TimeInterval, scrubsLinearly: Bool? = nil, finish: Finish = .finish(at: .end))
+        /// Starts, pauses after `after` seconds and reverses. With `resumeAfter`, pauses
+        /// again after that long and continues forward to the end.
+        case reverse(after: TimeInterval, resumeAfter: TimeInterval? = nil)
+    }
+
+    public let name: String
+    public let mode: Mode
+    private let instrumentation: AnimationInstrumentation
+    private let probe: AnimationProbe
+    private var animator: UIViewPropertyAnimator?
+    private var link: CADisplayLink?
+    private var lastState: [String: String]?
+
+    public init(name: String, mode: Mode, instrumentation: AnimationInstrumentation, probe: AnimationProbe) {
+        self.name = name
+        self.mode = mode
+        self.instrumentation = instrumentation
+        self.probe = probe
+    }
+
+    func take(_ animator: UIViewPropertyAnimator) {
+        self.animator = animator
+        // The animator keeps its completion handlers until it finishes, so this
+        // capture keeps the driver alive exactly as long as the animation.
+        animator.addCompletion { [self] position in
+            instrumentation.event("animator.completion", input: ["animator": name, "position": Self.describe(position)])
+            recordState("completion")
+            DispatchQueue.main.async { [weak self] in
+                self?.recordState("after completion")
+                self?.stopPolling()
+            }
+        }
+        let link = CADisplayLink(target: PollTarget(driver: self), selector: #selector(PollTarget.tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+        recordState("taken")
+        switch mode {
+        case .play:
+            animator.startAnimation()
+            recordState("startAnimation")
+        case let .scrub(fractions, hold, scrubsLinearly, finish):
+            if let scrubsLinearly { animator.scrubsLinearly = scrubsLinearly }
+            animator.pauseAnimation()
+            recordState("pauseAnimation")
+            scrub(animator, fractions: fractions[...], hold: hold, finish: finish)
+        case let .reverse(after, resumeAfter):
+            animator.startAnimation()
+            recordState("startAnimation")
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) { [self] in
+                animator.pauseAnimation()
+                recordState("pauseAnimation")
+                animator.isReversed = true
+                instrumentation.event("animator.reverse", input: ["animator": name, "fraction": "\(animator.fractionComplete)", "reversed": "true"])
+                animator.continueAnimation(withTimingParameters: nil, durationFactor: 1)
+                recordState("continueAnimation reversed")
+                guard let resumeAfter else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + resumeAfter) { [self] in
+                    guard animator.state == .active else { return }
+                    animator.pauseAnimation()
+                    animator.isReversed = false
+                    instrumentation.event("animator.reverse", input: ["animator": name, "fraction": "\(animator.fractionComplete)", "reversed": "false"])
+                    animator.continueAnimation(withTimingParameters: nil, durationFactor: 1)
+                    recordState("continueAnimation forward")
+                }
+            }
+        }
+    }
+
+    private func scrub(_ animator: UIViewPropertyAnimator, fractions: ArraySlice<CGFloat>, hold: TimeInterval, finish: Finish) {
+        guard let fraction = fractions.first else {
+            switch finish {
+            case .continueAnimation:
+                animator.continueAnimation(withTimingParameters: nil, durationFactor: max(0, 1 - animator.fractionComplete))
+                recordState("continueAnimation")
+            case let .finish(position):
+                animator.stopAnimation(false)
+                recordState("stopAnimation")
+                animator.finishAnimation(at: position)
+                recordState("finishAnimation")
+            }
+            return
+        }
+        animator.fractionComplete = fraction
+        // Three read-back points, to establish when presentation reflects the new progress.
+        let immediate = probe.sampleNow(label: "scrub \(fraction) immediate")
+        CATransaction.flush()
+        let flushed = probe.sampleNow(label: "scrub \(fraction) after flush")
+        probe.sampleAfterNextCommit(label: "scrub \(fraction) next commit") { [self] nextCommit in
+            instrumentation.event("animator.scrub", input: [
+                "animator": name,
+                "fraction": "\(fraction)",
+                "fractionReadBack": "\(animator.fractionComplete)",
+                "scrubsLinearly": "\(animator.scrubsLinearly)",
+                "frameImmediate": "\(immediate)",
+                "frameAfterFlush": "\(flushed)",
+                "frameNextCommit": "\(nextCommit)",
+            ])
+        }
+        recordState("fractionComplete \(fraction)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [self] in
+            scrub(animator, fractions: fractions.dropFirst(), hold: hold, finish: finish)
+        }
+    }
+
+    fileprivate func poll() {
+        recordState("frame")
+    }
+
+    private func recordState(_ reason: String) {
+        guard let animator else { return }
+        let state = [
+            "animator": name,
+            "state": Self.describe(animator.state),
+            "running": "\(animator.isRunning)",
+            "reversed": "\(animator.isReversed)",
+        ]
+        guard state != lastState else { return }
+        lastState = state
+        instrumentation.event("animator.state", input: state.merging(["reason": reason]) { current, _ in current })
+    }
+
+    private func stopPolling() {
+        link?.invalidate()
+        link = nil
+    }
+
+    static func describe(_ state: UIViewAnimatingState) -> String {
+        switch state {
+        case .inactive: "inactive"
+        case .active: "active"
+        case .stopped: "stopped"
+        @unknown default: "unknown"
+        }
+    }
+
+    static func describe(_ position: UIViewAnimatingPosition) -> String {
+        switch position {
+        case .start: "start"
+        case .end: "end"
+        case .current: "current"
+        @unknown default: "unknown"
+        }
+    }
+}
+
+private final class PollTarget: NSObject {
+    weak var driver: PropertyAnimatorDriver?
+
+    init(driver: PropertyAnimatorDriver) {
+        self.driver = driver
+    }
+
+    @MainActor @objc func tick() {
+        driver?.poll()
+    }
+}
+#endif
