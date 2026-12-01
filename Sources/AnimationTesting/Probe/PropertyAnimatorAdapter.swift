@@ -17,17 +17,30 @@ public final class PropertyAnimatorHub {
     }
 
     public func start(_ animator: UIViewPropertyAnimator, name: String) {
-        instrumentation.event("animator.start", input: [
-            "animator": name,
-            "duration": "\(animator.duration)",
-            "scrubsLinearly": "\(animator.scrubsLinearly)",
-            "driven": "\(claims[name] != nil)",
-        ])
+        record(animator, name: name, kind: "start")
         if let driver = claims.removeValue(forKey: name) {
             driver.take(animator)
         } else {
             animator.startAnimation()
         }
+    }
+
+    /// Registers an animator that production code already started, such as one from
+    /// `UIViewPropertyAnimator.runningPropertyAnimator(withDuration:delay:options:animations:completion:)`.
+    /// A claiming driver takes it over in the same run-loop turn, before the first frame renders.
+    public func adopt(_ animator: UIViewPropertyAnimator, name: String) {
+        record(animator, name: name, kind: "adopt")
+        claims.removeValue(forKey: name)?.take(animator)
+    }
+
+    private func record(_ animator: UIViewPropertyAnimator, name: String, kind: String) {
+        instrumentation.event("animator.start", input: [
+            "animator": name,
+            "registration": kind,
+            "duration": "\(animator.duration)",
+            "scrubsLinearly": "\(animator.scrubsLinearly)",
+            "driven": "\(claims[name] != nil)",
+        ])
     }
 
     /// Hands the next animator started with `name` to `driver`.
@@ -90,16 +103,20 @@ public final class PropertyAnimatorDriver {
         recordState("taken")
         switch mode {
         case .play:
-            animator.startAnimation()
-            recordState("startAnimation")
+            if animator.state == .inactive {
+                animator.startAnimation()
+                recordState("startAnimation")
+            }
         case let .scrub(fractions, hold, scrubsLinearly, finish):
             if let scrubsLinearly { animator.scrubsLinearly = scrubsLinearly }
             animator.pauseAnimation()
             recordState("pauseAnimation")
             scrub(animator, fractions: fractions[...], hold: hold, finish: finish)
         case let .reverse(after, resumeAfter):
-            animator.startAnimation()
-            recordState("startAnimation")
+            if animator.state == .inactive {
+                animator.startAnimation()
+                recordState("startAnimation")
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + after) { [self] in
                 animator.pauseAnimation()
                 recordState("pauseAnimation")

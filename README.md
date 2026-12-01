@@ -71,8 +71,26 @@ animator.addCompletion { _ in /* production completion */ }
 AppInstrumentation.animators.start(animator, name: "transition.open")
 ```
 
-With no driver attached the hub starts the animator unchanged. A scenario claims it to choose a
-verification method:
+If production code starts the animator itself, for example with
+`UIViewPropertyAnimator.runningPropertyAnimator(withDuration:delay:options:animations:completion:)`,
+register it with `adopt(_:name:)` right after creating it. A claiming driver takes it over in the
+same run-loop turn, before the first frame renders.
+
+```swift
+let animator = UIViewPropertyAnimator.runningPropertyAnimator(
+    withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]
+) { /* production changes */ }
+AppInstrumentation.animators.adopt(animator, name: "transition.open")
+```
+
+Switching an existing `UIView.animate` call to an animator can change layout behavior. In
+SidebarChatApp, `UIViewPropertyAnimator(duration:curve:animations:)` plus `startAnimation()`
+caused an extra layout pass at an intermediate width: 140 message measurements, 84 of them
+repeats, against 28 with `UIView.animate`. `runningPropertyAnimator` with the same options
+matched the original. Compare traces before and after such a change.
+
+With no driver attached the hub starts or leaves the animator unchanged. A scenario claims it to
+choose a verification method:
 
 ```swift
 let driver = PropertyAnimatorDriver(
