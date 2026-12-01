@@ -79,9 +79,9 @@ public final class PropertyAnimatorDriver {
         animator.addCompletion { [self] position in
             instrumentation.event("animator.completion", input: ["animator": name, "position": Self.describe(position)])
             recordState("completion")
-            DispatchQueue.main.async { [weak self] in
-                self?.recordState("after completion")
-                self?.stopPolling()
+            DispatchQueue.main.async { [self] in
+                recordState("after completion")
+                stopPolling()
             }
         }
         let link = CADisplayLink(target: PollTarget(driver: self), selector: #selector(PollTarget.tick))
@@ -183,7 +183,8 @@ public final class PropertyAnimatorDriver {
         case .inactive: "inactive"
         case .active: "active"
         case .stopped: "stopped"
-        @unknown default: "unknown"
+        // UIKit reports a value outside the public cases while completion handlers run.
+        @unknown default: "unknown(\(state.rawValue))"
         }
     }
 

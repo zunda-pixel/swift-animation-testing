@@ -1,1 +1,199 @@
-# swift-animation-testing
+# Animation Testing
+
+Animation Testing checks iOS animations for display correctness, unnecessary work and
+performance regressions. A probe in the app records element geometry and app-owned work
+into a serializable trace. Checks run against saved traces, so the same trace always gives
+the same result without running the app again.
+
+- Module: `AnimationTesting` (iOS probe, instrumentation and checks; checks also build on macOS)
+- `AnimationTestingXCTest`: XCTest assertions, attachments and performance metrics
+- `animation-testing`: macOS command for evaluating traces, aligning recordings and reading Instruments exports
+
+## Requirements
+
+| | Minimum |
+| --- | --- |
+| iOS | 27.3 |
+| macOS (host tool, tests) | 27.3 |
+| Xcode | 27.3 (Swift 6.4, `swift-tools-version: 6.4`) |
+
+SwiftPM cannot enforce an Xcode version. Run `scripts/check-toolchain.sh` in CI to fail on an
+older macOS or Xcode. The host tool reads recordings with the AVFoundation reader API introduced
+in macOS 26 and uses `xcrun xctrace` from the selected Xcode.
+
+Dependencies of the host tool only: [swift-argument-parser](https://github.com/apple/swift-argument-parser)
+and [swift-subprocess](https://github.com/swiftlang/swift-subprocess). The library itself has no
+package dependencies.
+
+## Structure
+
+| Responsibility | Types |
+| --- | --- |
+| Scenario: operations, initial state, end condition | `ScenarioRunner`, `ScenarioRecord` |
+| Probe: element geometry and work events | `AnimationProbe`, `AnimationInstrumentation`, `PropertyAnimatorHub`, `PropertyAnimatorDriver` |
+| Trace: versioned, serializable time series | `AnimationTrace` (JSON, `formatVersion` 1) |
+| Assertions | `CheckSuite`, `Check`, `Evaluator` |
+| Report | `Report` (JSON and text, CI exit codes) |
+| Adapters | `AnimationXCTest`, `XCTraceSignposts`, `animation-testing sync` (AVFoundation) |
+
+## Usage
+
+### Instrument app-owned work
+
+```swift
+import AnimationTesting
+
+enum AppInstrumentation {
+    @MainActor static let shared = AnimationInstrumentation(subsystem: "com.example.app")
+    @MainActor static let animators = PropertyAnimatorHub(instrumentation: shared)
+}
+
+// An animation interval; XCTOSSignpostMetric reports its hitches on device.
+let interval = AppInstrumentation.shared.begin("transition.open", animation: true)
+// … end it in the completion handler:
+AppInstrumentation.shared.end(interval)
+
+// Work whose inputs identify repeats.
+let size = AppInstrumentation.shared.measure("message.size", input: ["message": id, "width": "\(width)"]) {
+    cell.systemLayoutSizeFitting(target)
+}
+```
+
+Signposts are always emitted. Inputs are built only while a probe records.
+
+### Verify the production property animator
+
+Start the production animator through the hub instead of calling `startAnimation()`:
+
+```swift
+let animator = UIViewPropertyAnimator(duration: 0.3, curve: .easeInOut) { /* production changes */ }
+animator.addCompletion { _ in /* production completion */ }
+AppInstrumentation.animators.start(animator, name: "transition.open")
+```
+
+With no driver attached the hub starts the animator unchanged. A scenario claims it to choose a
+verification method:
+
+```swift
+let driver = PropertyAnimatorDriver(
+    name: "transition.open",
+    mode: .scrub(fractions: [0, 0.25, 0.5, 0.75, 1], hold: 0.3, scrubsLinearly: true),
+    // or .play, or .reverse(after: 0.12, resumeAfter: 0.08)
+    instrumentation: AppInstrumentation.shared, probe: probe
+)
+AppInstrumentation.animators.claim("transition.open", by: driver)
+```
+
+The driver records `animator.state` transitions (state, running, reversed), `animator.completion`
+with its position, and for each scrub step three samples: immediately after setting
+`fractionComplete`, after `CATransaction.flush()`, and after the next commit. `scrubProgress`
+compares the samples with linear progress when `scrubsLinearly` is true and with the timing curve
+otherwise. `eventSequence` checks the state transitions and completion position.
+
+Verified on the iOS 27.3 simulator: the after-flush and next-commit samples match the expected
+progress exactly for both `scrubsLinearly` values; the immediate sample still shows the previous
+step. While completion handlers run, `state` reports raw value 5, outside the public cases, with
+`isRunning` true; the driver records it as `unknown(5)`.
+
+### Run a scenario and evaluate
+
+```swift
+let probe = AnimationProbe(
+    scenario: ScenarioRecord(id: "open-conversation", driver: "in-process"),
+    configuration: .init(samplesGeometry: true, buildConfiguration: "Debug")
+)
+probe.track("divider") { split.dividerView }
+probe.trackGroup("message.") { messages.visibleBubbles() }
+probe.trackState { ["selected": selectedTitle ?? "none"] }
+
+let runner = ScenarioRunner(
+    probe: probe, instrumentation: AppInstrumentation.shared,
+    steps: [.init("select", at: 0) { list.select(row: 0) }],
+    end: .quietAfter(event: "transition.open", kind: .end, quiet: 1, timeout: 5),
+    output: FileManager.default.temporaryDirectory.appending(path: "AnimationTesting/open.json")
+)
+runner.run(in: window) { _ in }
+```
+
+```swift
+let suite = CheckSuite(id: "open", checks: [
+    Check("messages-no-vertical-jump", .continuity(Continuity(
+        elements: "message.*", edge: .minY, maximumSpeed: 60, allowance: 1,
+        window: TimeWindow(from: .event("transition.open", .begin), to: .event("transition.open", .end))
+    ))),
+    Check("sizing-no-repeats", .eventBudget(EventBudget(
+        name: "message.size", window: .wholeTrace, maximumDuplicates: 0, minimumCount: 1
+    ))),
+])
+```
+
+On the host:
+
+```sh
+swift build
+.build/debug/animation-testing sync --trace trace.json --video recording.mp4
+.build/debug/animation-testing evaluate --trace trace.json --suite suite.json --report-dir report
+.build/debug/animation-testing signposts --xctrace run.trace --subsystem com.example.app
+```
+
+Exit codes: 0 pass, 1 fail, 2 inconclusive or unsupported, 64 usage error, 65 data error.
+
+In XCTest, `AnimationXCTest.assertPasses(report)` fails for every required check that is not
+`pass`, including inconclusive and unsupported ones, and attaches the report.
+
+## Checks
+
+| Check | Judges |
+| --- | --- |
+| `relativePosition` | The distance between two edges stays at a value, for example a title that follows its pane |
+| `continuity` | Position changes faster than an allowed speed plus a per-step allowance; spring motion within the speed passes, and long frame gaps scale the allowance |
+| `visibility` | Elements present at the window start stay visible, opaque and optionally inside a container on chosen axes |
+| `noOverlap` | Matching elements do not intersect |
+| `finalState` | App state snapshots and element geometry at a time, and no state change in a stable period before it |
+| `eventBudget` | Count, total time and repeated identical inputs of app-owned work |
+| `quiescence` | No named work and no motion after settling |
+| `callbackGaps` | Main-thread display-link callback intervals |
+| `intervalDuration` | Signpost interval duration |
+| `scrubProgress` | Display after setting a paused animator's progress |
+| `eventSequence` | Ordered events, such as animator state transitions |
+
+Each result is `pass`, `fail`, `inconclusive` or `unsupported`. Missing anchors, low tracking
+coverage, absent instrumentation, unknown Slow Animations state when a check needs it, an
+unfinished scenario and insufficient video alignment are `inconclusive`. A check that needs a
+physical device is `unsupported` on a simulator trace. None of these count as a pass. Required
+checks decide the report; optional checks are reported without affecting the exit code.
+
+## What is observed, and what is not
+
+- Geometry is `CALayer.presentation()` converted to the window's presentation layer, sampled
+  after Core Animation's commit in each run-loop iteration that serviced the display link.
+  Presentation is the render tree's model, not proof of display. Where it matters, align a
+  recording with `sync` and review the frames at the reported video times.
+- Frame records are display-link callbacks on the main thread. They are not displayed frames or
+  GPU passes. Long callback intervals show that the main thread did not run.
+- View updates, layout and content drawing are not counted by UIKit for an app. Record app-owned
+  work with `measure`; read layout, commit and render-server work from Instruments. GPU
+  composition and hitches come from `XCTHitchMetric`, `XCTOSSignpostMetric` animation intervals or
+  the Animation Hitches template, on a physical device.
+- Instruments panes are not all exportable. `XCTraceSignposts` reads the `os-signpost` table that
+  `xctrace export` provides; other tables need manual analysis in Instruments.
+- Slow Animations has no public query API. The probe measures a 1-second `UIView.animate` after
+  250 ms and records the measured speed. Detection of the enabled state has not been verified.
+
+See `Experiments/OpenConversationPoC/NOTES.md` for the proof of concept these choices rest on.
+
+## Performance runs
+
+Keep geometry sampling out of performance runs (`samplesGeometry: false`). Run them on a fixed
+physical device in Release, with the same warm-up, initial state and iteration count, and keep
+the device, OS, thermal state and power state from the trace with each result. Do not compare
+simulator runs with device baselines, or Slow Animations runs with normal-speed runs. Derive
+thresholds from the spread of normal runs and from injected defects, not from fixed guesses.
+
+## Development
+
+```sh
+scripts/check-toolchain.sh
+swift test
+xcodebuild -scheme swift-animation-testing-Package -destination 'generic/platform=iOS Simulator' build
+```
