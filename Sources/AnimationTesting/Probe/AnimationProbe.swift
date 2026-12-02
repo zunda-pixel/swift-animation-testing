@@ -61,7 +61,7 @@
     )
     private var isRunning = false
     /// Samples requested for after the next commit, served in request order.
-    private var nextCommitRequests: Deque<(label: String, completion: @MainActor (Int) -> Void)> =
+    private var nextCommitRequests: Deque<(label: String, completion: @MainActor (Int?) -> Void)> =
       []
     /// Increments on each start, so callbacks scheduled by an earlier run can be ignored.
     private var runNumber = 0
@@ -209,8 +209,11 @@
       if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
       observer = nil
       isRunning = false
-      // Requests and handlers belong to this run; none may reach the next one.
+      // Requests and handlers belong to this run; none may reach the next one. Requests
+      // still waiting for a commit learn that no sample will come.
+      let unanswered = nextCommitRequests
       nextCommitRequests = []
+      for request in unanswered { request.completion(nil) }
       let handlers = endHandlers
       endHandlers = []
       for handler in handlers { handler() }
@@ -284,9 +287,18 @@
       return capture(time: time, target: time, label: label)
     }
 
-    /// Samples tracked elements after the next Core Animation commit.
-    public func sampleAfterNextCommit(label: String, completion: @escaping @MainActor (Int) -> Void)
-    {
+    /// Samples tracked elements after the next Core Animation commit and passes the frame
+    /// index to `completion`. The completion always runs: with `nil`, on the next run-loop
+    /// turn, when the probe is not running or does not sample geometry, and with `nil` when
+    /// the run finishes before the next commit.
+    public func sampleAfterNextCommit(
+      label: String,
+      completion: @escaping @MainActor (Int?) -> Void
+    ) {
+      guard isRunning, configuration.samplesGeometry else {
+        DispatchQueue.main.async { completion(nil) }
+        return
+      }
       nextCommitRequests.append((label, completion))
     }
 

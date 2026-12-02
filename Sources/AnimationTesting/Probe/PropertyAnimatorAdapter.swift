@@ -298,7 +298,7 @@
             "scrubsLinearly": "\(animator.scrubsLinearly)",
             "frameImmediate": "\(immediate)",
             "frameAfterFlush": "\(flushed)",
-            "frameNextCommit": "\(nextCommit)",
+            "frameNextCommit": nextCommit.map(String.init) ?? "none",
           ]
         )
         // Move to the next fraction only after this one's commit sample, then for the rest
