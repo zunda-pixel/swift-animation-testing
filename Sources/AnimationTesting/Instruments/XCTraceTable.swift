@@ -138,6 +138,16 @@ public enum InstrumentsImportError: Error, Equatable, CustomStringConvertible {
 /// The probe records an interval's begin right after emitting its signpost, so the two
 /// clocks are aligned to within the time between those calls.
 public enum InstrumentsImport {
+  /// The name of the event that records an import. It sits outside the `instruments.`
+  /// namespace so that checks selecting `instruments.*` see only the imported rows.
+  public static let marker = "import.instruments"
+  /// The marker's name in traces written before it left the `instruments.` namespace.
+  static let legacyMarker = "instruments.imported"
+
+  static func isMarker(_ event: EventRecord) -> Bool {
+    event.name == marker || event.name == legacyMarker
+  }
+
   public static func merge(
     into trace: AnimationTrace,
     signposts: [XCTraceSignpost],
@@ -166,24 +176,23 @@ public enum InstrumentsImport {
     var merged = trace
     // Importing the same recording again replaces its earlier rows instead of adding them twice.
     let importedBefore = trace.events.contains {
-      $0.name == "instruments.imported" && $0.input["source"] == source
+      isMarker($0) && $0.input["source"] == source
     }
     // Rows from imports that predate the source field can be removed only when they all
     // came from this recording.
     let earlierSources = Array(
       Set(
-        trace.events.filter { $0.name == "instruments.imported" }.compactMap { $0.input["source"] }
+        trace.events.filter(isMarker).compactMap { $0.input["source"] }
       )
     ).sorted()
     let hasSourcelessRows = trace.events.contains {
-      $0.name.hasPrefix("instruments.") && $0.name != "instruments.imported"
-        && $0.input["source"] == nil
+      $0.name.hasPrefix("instruments.") && !isMarker($0) && $0.input["source"] == nil
     }
     if importedBefore, hasSourcelessRows, earlierSources.count > 1 {
       throw InstrumentsImportError.ambiguousEarlierImports(sources: earlierSources)
     }
     merged.events.removeAll { event in
-      event.name.hasPrefix("instruments.")
+      (event.name.hasPrefix("instruments.") || isMarker(event))
         && (event.input["source"] == source || (importedBefore && event.input["source"] == nil))
     }
     merged.artifacts.removeAll { $0.kind == "instruments" && $0.path == source }
@@ -219,7 +228,7 @@ public enum InstrumentsImport {
     imported.append(
       EventRecord(
         time: traceBegins[occurrence].time,
-        name: "instruments.imported",
+        name: marker,
         kind: .instant,
         input: [
           "source": source, "anchor": anchor, "offset": "\(offset)",

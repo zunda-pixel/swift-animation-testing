@@ -60,7 +60,7 @@ import Testing
         )
       )
     )
-    #expect(Evaluator.evaluate(budget, on: merged).status == .fail)
+    #expect(Evaluator.evaluate(budget, on: merged).status != .pass)
   }
 
   @Test func dropsRowsWithoutAProcessWhenFilteringByProcess() throws {
@@ -138,7 +138,7 @@ import Testing
     )
     #expect(merged.events.filter { $0.name == "instruments.hitches" }.count == 1)
     #expect(
-      merged.events.first { $0.name == "instruments.imported" }?.input["rowsOutsideTrace"] == "1"
+      merged.events.first { $0.name == InstrumentsImport.marker }?.input["rowsOutsideTrace"] == "1"
     )
     #expect((merged.events.map(\.time).max() ?? 0) <= (trace.frames.last?.time ?? 0) + 1e-9)
   }
@@ -234,7 +234,7 @@ import Testing
       source: "run.trace"
     )
     #expect(twice.events.filter { $0.name == "instruments.hitches" }.count == 1)
-    #expect(twice.events.filter { $0.name == "instruments.imported" }.count == 1)
+    #expect(twice.events.filter { $0.name == InstrumentsImport.marker }.count == 1)
     #expect(twice.artifacts.filter { $0.kind == "instruments" }.count == 1)
   }
 }
@@ -277,5 +277,72 @@ import Testing
         source: "a.trace"
       )
     }
+  }
+}
+
+@Suite struct InstrumentsImportMarkerTests {
+  private let signposts = [
+    XCTraceSignpost(
+      time: 1_000_000_000,
+      eventType: "Begin",
+      identifier: "1",
+      name: "transition.open",
+      subsystem: "s",
+      category: "c",
+      message: "",
+      process: "Example (42)"
+    )
+  ]
+
+  private func trace() -> TraceBuilder {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    return builder
+  }
+
+  @Test func keepsTheMarkerOutOfInstrumentsWildcards() throws {
+    let empty = try XCTraceTable.parse(
+      Data(
+        #"<trace-query-result><node><schema name="hitches"><col><mnemonic>start</mnemonic></col></schema></node></trace-query-result>"#
+          .utf8
+      )
+    )
+    let merged = try InstrumentsImport.merge(
+      into: trace().build(),
+      signposts: signposts,
+      tables: [empty],
+      anchor: "transition.open",
+      source: "run.trace"
+    )
+    #expect(merged.events.contains { $0.name == InstrumentsImport.marker })
+    #expect(!merged.events.contains { $0.name.hasPrefix("instruments.") })
+    let budget = Check(
+      "imported-rows",
+      .eventBudget(
+        EventBudget(name: "instruments.*", window: .wholeTrace, minimumCount: 1)
+      )
+    )
+    #expect(Evaluator.evaluate(budget, on: merged).status != .pass)
+  }
+
+  @Test func replacesALegacyMarkerFromTheSameRecording() throws {
+    var builder = trace()
+    builder.event("instruments.imported", .instant, at: 0.5, input: ["source": "run.trace"])
+    let empty = try XCTraceTable.parse(
+      Data(
+        #"<trace-query-result><node><schema name="hitches"><col><mnemonic>start</mnemonic></col></schema></node></trace-query-result>"#
+          .utf8
+      )
+    )
+    let merged = try InstrumentsImport.merge(
+      into: builder.build(),
+      signposts: signposts,
+      tables: [empty],
+      anchor: "transition.open",
+      source: "run.trace"
+    )
+    #expect(!merged.events.contains { $0.name == "instruments.imported" })
+    #expect(merged.events.filter { $0.name == InstrumentsImport.marker }.count == 1)
   }
 }
