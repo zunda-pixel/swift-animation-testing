@@ -21,9 +21,9 @@ SwiftPM cannot enforce an Xcode version. Run `scripts/check-toolchain.sh` in CI 
 older macOS or Xcode. The host tool reads recordings with the AVFoundation reader API introduced
 in macOS 26 and uses `xcrun xctrace` from the selected Xcode.
 
-Dependencies of the host tool only: [swift-argument-parser](https://github.com/apple/swift-argument-parser)
-and [swift-subprocess](https://github.com/swiftlang/swift-subprocess). The library itself has no
-package dependencies.
+The library depends on [swift-algorithms](https://github.com/apple/swift-algorithms). The host tool
+also uses [swift-argument-parser](https://github.com/apple/swift-argument-parser) and
+[swift-subprocess](https://github.com/swiftlang/swift-subprocess).
 
 ## Structure
 

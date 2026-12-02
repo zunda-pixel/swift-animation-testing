@@ -1,3 +1,4 @@
+internal import Algorithms
 public import Foundation
 
 /// A table exported with `xcrun xctrace export --xpath`, with Instruments' `id` and
@@ -102,7 +103,7 @@ public struct XCTraceTable: Sendable, Equatable {
                 return
             }
             guard rowDepth != nil, let element = stack.popLast() else { return }
-            let cell = Cell(display: element.fmt, raw: element.text.trimmingCharacters(in: .whitespacesAndNewlines))
+            let cell = Cell(display: element.fmt, raw: String(element.text.trimming(while: \.isWhitespace)))
             if let id = element.id { values[id] = cell }
             if let column = element.column { current[column] = cell }
         }

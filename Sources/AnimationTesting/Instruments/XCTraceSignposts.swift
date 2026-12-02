@@ -1,3 +1,4 @@
+internal import Algorithms
 public import Foundation
 
 /// A signpost row read from `xctrace export` of the `os-signpost` table.
@@ -157,7 +158,7 @@ public enum XCTraceSignposts {
                 return
             }
             guard rowDepth != nil, let element = stack.popLast() else { return }
-            let entry = (text: element.text.trimmingCharacters(in: .whitespacesAndNewlines), fmt: element.fmt)
+            let entry = (text: String(element.text.trimming(while: \.isWhitespace)), fmt: element.fmt)
             if let id = element.id { values[id] = entry }
             if let column = element.column { current[column] = entry }
         }

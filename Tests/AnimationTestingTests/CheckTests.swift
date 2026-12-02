@@ -531,3 +531,36 @@ private func openTrace(
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(CheckSuite.self, from: json) }
     }
 }
+
+@Suite struct FifthReviewTests {
+    @Test func doesNotTakeAnUnresolvedElementAsAbsent() {
+        var builder = TraceBuilder()
+        builder.addFrames(count: 5) { _ in [ElementObservation(id: "title", status: .notFound)] }
+        let check = Check(
+            "gone",
+            .finalState(FinalState(at: .traceEnd, elements: [ElementExpectation(id: "title", visible: false)]))
+        )
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+    }
+
+    @Test func acceptsADetachedElementAsAbsent() {
+        var builder = TraceBuilder()
+        builder.addFrames(count: 5) { _ in [ElementObservation(id: "title", status: .detached)] }
+        let check = Check(
+            "gone",
+            .finalState(FinalState(at: .traceEnd, elements: [ElementExpectation(id: "title", visible: false)]))
+        )
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .pass)
+    }
+
+    @Test func requiresStateEvidenceFromTheStartOfTheStablePeriod() {
+        var builder = TraceBuilder()
+        builder.addFrames(count: 61) { _ in [] }
+        builder.event("state", .state, at: 0.9, input: ["selected": "none"])
+        let check = Check(
+            "stable",
+            .finalState(FinalState(at: .traceEnd, state: ["selected": "none"], stableFor: 0.5))
+        )
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+    }
+}

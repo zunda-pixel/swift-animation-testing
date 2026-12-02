@@ -54,6 +54,8 @@
         private var slowAnimations = SlowAnimationsRecord(state: .unknown, measuredSpeed: nil, method: "not measured")
         private var isRunning = false
         private var nextCommitRequests: [(label: String, completion: @MainActor (Int) -> Void)] = []
+        /// Increments on each start, so callbacks scheduled by an earlier run can be ignored.
+        private var runNumber = 0
 
         public init(scenario: ScenarioRecord, configuration: Configuration) {
             self.scenario = scenario
@@ -90,6 +92,7 @@
         public func start(in window: UIWindow) {
             guard !isRunning else { return }
             // Each run starts a new timeline; nothing from an earlier run may carry over.
+            runNumber += 1
             frames = []
             events = []
             gaps = []
@@ -135,12 +138,14 @@
             marker.accessibilityElementsHidden = true
             window.addSubview(marker)
             let index = markers.count
+            let run = runNumber
             markers.append(
                 SyncMarker(name: name, shownTime: now, hiddenTime: nil, frame: Rect(frame), color: Self.markerColor)
             )
             DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
                 marker.removeFromSuperview()
-                guard let self else { return }
+                // A marker from an earlier run must not touch the current run's records.
+                guard let self, runNumber == run, markers.indices.contains(index) else { return }
                 markers[index].hiddenTime = now
             }
         }

@@ -26,12 +26,16 @@ let package = Package(
         .executable(name: "animation-testing", targets: ["animation-testing"]),
     ],
     dependencies: [
+        .package(url: "https://github.com/apple/swift-algorithms", from: "1.2.1"),
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
         .package(url: "https://github.com/swiftlang/swift-subprocess", from: "1.0.2"),
     ],
     targets: [
         .target(
             name: "AnimationTesting",
+            dependencies: [
+                .product(name: "Algorithms", package: "swift-algorithms")
+            ],
             swiftSettings: swiftSettings
         ),
         .target(

@@ -489,6 +489,13 @@ struct Context {
             }
             // A completion that changes state late, after an earlier settled snapshot, is reported with its time.
             if spec.stableFor > 0 {
+                // The state at the start of the stable period must have been recorded.
+                guard let earliest = states.first, earliest.time <= time - spec.stableFor else {
+                    return .inconclusive(
+                        "No \(spec.stateEvent) snapshot at or before \(format(time - spec.stableFor)) s, the start of the \(format(spec.stableFor)) s stable period.",
+                        window: (time, time)
+                    )
+                }
                 let changes = zip(states, states.dropFirst()).filter {
                     $0.0.input != $0.1.input && $0.1.time > time - spec.stableFor
                 }
@@ -523,7 +530,8 @@ struct Context {
             }
             for expectation in spec.elements {
                 let observation = frame.observation(expectation.id)
-                if observation?.status == .notFound || observation == nil, expectation.visible != false {
+                // An unresolved element is not evidence of absence: it may be a tracking failure.
+                if observation?.status == .notFound || observation == nil {
                     return .inconclusive(
                         "\(expectation.id) could not be resolved at \(format(frame.time)) s.",
                         window: (time, time),
