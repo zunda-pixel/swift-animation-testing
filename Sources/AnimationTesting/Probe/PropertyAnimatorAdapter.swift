@@ -76,6 +76,14 @@
       /// Starts, pauses after `after` seconds and reverses. With `resumeAfter`, pauses
       /// again after that long and continues forward to the end.
       case reverse(after: TimeInterval, resumeAfter: TimeInterval? = nil)
+
+      /// Whether the mode pauses or reverses the animator, which needs an interruptible one.
+      var interruptsAnimator: Bool {
+        switch self {
+        case .play: false
+        case .scrub, .reverse: true
+        }
+      }
     }
 
     public let name: String
@@ -120,6 +128,19 @@
       link.add(to: .main, forMode: .common)
       self.link = link
       recordState("taken")
+      // Pausing, scrubbing or reversing a noninterruptible animator is a programmer error in
+      // UIKit, so those modes record why they did not run and let the animation play.
+      if !animator.isInterruptible, mode.interruptsAnimator {
+        instrumentation.event(
+          "animator.unsupported",
+          input: ["animator": name, "reason": "the animator is not interruptible"]
+        )
+        if animator.state == .inactive {
+          animator.startAnimation()
+          recordState("startAnimation")
+        }
+        return
+      }
       switch mode {
       case .play:
         if animator.state == .inactive {
@@ -138,7 +159,7 @@
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + after) { [self] in
           // The animation may already have finished; continuing an inactive animator is an error.
-          guard animator.state == .active else { return }
+          guard animator.state == .active, animator.isInterruptible else { return }
           animator.pauseAnimation()
           recordState("pauseAnimation")
           animator.isReversed = true
@@ -152,7 +173,7 @@
           recordState("continueAnimation reversed")
           guard let resumeAfter else { return }
           DispatchQueue.main.asyncAfter(deadline: .now() + resumeAfter) { [self] in
-            guard animator.state == .active else { return }
+            guard animator.state == .active, animator.isInterruptible else { return }
             animator.pauseAnimation()
             animator.isReversed = false
             instrumentation.event(

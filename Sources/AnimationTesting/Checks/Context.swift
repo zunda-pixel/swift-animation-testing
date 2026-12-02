@@ -1247,6 +1247,15 @@ extension Context {
     case .failure(let outcome): return outcome
     case .success(let value): window = value
     }
+    // An empty sequence has nothing to violate.
+    guard !spec.expected.isEmpty else {
+      return Outcome(
+        status: .pass,
+        summary: "No events were expected.",
+        window: window,
+        frames: nil
+      )
+    }
     let names = Set(spec.expected.map(\.name))
     let events = trace.events.filter {
       names.contains($0.name) && $0.time >= window.start && $0.time <= window.end

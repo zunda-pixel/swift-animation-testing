@@ -135,3 +135,19 @@ private func easeInOut(_ x: Double) -> Double {
     #expect(result.findings.first?.actual.contains("position=end") == true)
   }
 }
+
+@Suite struct EmptySequenceTests {
+  @Test func passesAnEmptyExpectedSequence() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 5) { _ in [] }
+    let check = Check("none", .eventSequence(EventSequence([])))
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .pass)
+    let guarded = Check(
+      "guarded",
+      requirements: Requirements(precondition: EventSequence([])),
+      .intervalDuration(IntervalDuration(name: "missing"))
+    )
+    // An empty precondition does not make the check inconclusive on its own.
+    #expect(Evaluator.evaluate(guarded, on: builder.build()).summary.contains("did not begin"))
+  }
+}
