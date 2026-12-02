@@ -435,7 +435,19 @@ struct Context {
     }
     var findings: [Finding] = []
     var compared = 0
+    var seen = Set<String>()
+    var lostTracking: (id: String, time: Double)?
     for frame in frames {
+      // Elements seen earlier must stay resolvable; otherwise later overlaps are unknown.
+      for id in seen.sorted() where lostTracking == nil {
+        let status = frame.observation(id)?.status
+        if status == nil || status == .notFound { lostTracking = (id, frame.time) }
+      }
+      seen.formUnion(
+        frame.observations.filter { spec.elements.matches($0.id) && $0.status == .observed }.map(
+          \.id
+        )
+      )
       let rects = frame.observations
         .filter { spec.elements.matches($0.id) && $0.isVisible }
         .compactMap { observation in observation.frame.map { (observation.id, $0) } }
@@ -463,6 +475,13 @@ struct Context {
     if compared == 0 {
       return .inconclusive(
         "Fewer than two matching elements were visible together.",
+        window: window,
+        frames: frames.count
+      )
+    }
+    if findings.isEmpty, let lostTracking {
+      return .inconclusive(
+        "\(lostTracking.id) could not be resolved from \(format(lostTracking.time)) s, so overlaps after that were not observed.",
         window: window,
         frames: frames.count
       )

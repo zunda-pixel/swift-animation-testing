@@ -771,3 +771,46 @@ private func openTrace(
     #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
   }
 }
+
+@Suite struct EighthReviewTests {
+  @Test func isInconclusiveWhenOverlapTrackingIsLost() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 20) { time in
+      time < 0.05
+        ? [
+          observed("message.0", x: 20, y: 500, height: 44),
+          observed("message.1", x: 20, y: 440, height: 44),
+        ]
+        : [
+          ElementObservation(id: "message.0", status: .notFound),
+          ElementObservation(id: "message.1", status: .notFound),
+        ]
+    }
+    let check = Check("overlap", .noOverlap(NoOverlap(elements: "message.*", window: .wholeTrace)))
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+  }
+}
+
+@Suite struct SignpostCategoryTests {
+  @Test func pairsIntervalsWithinEachCategory() {
+    func signpost(_ time: UInt64, _ type: String, _ category: String) -> XCTraceSignpost {
+      XCTraceSignpost(
+        time: time,
+        eventType: type,
+        identifier: "1",
+        name: "transition.open",
+        subsystem: "s",
+        category: category,
+        message: "",
+        process: "App (1)"
+      )
+    }
+    let rows = [
+      signpost(0, "Begin", "A"),
+      signpost(10, "Begin", "B"),
+      signpost(20, "End", "A"),
+      signpost(50, "End", "B"),
+    ]
+    #expect(XCTraceSignposts.intervals(rows).map(\.duration).sorted() == [20, 40])
+  }
+}
