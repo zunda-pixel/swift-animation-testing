@@ -197,6 +197,8 @@
     @Option(help: "Instruments .trace with the os_signpost instrument.") var xctrace: String
     @Option(help: "Signpost interval present in both recordings.") var anchor: String
     @Option(help: "Subsystem of the anchor signpost.") var subsystem: String
+    @Option(help: "Category of the anchor signpost, such as AnimationTesting.") var category:
+      String?
     @Option(help: "Keep table rows whose process starts with this name.") var process: String?
     @Option(help: "Table schemas to import; repeatable.") var schema: [String] = [
       "hitches", "potential-hangs",
@@ -209,7 +211,7 @@
         let signposts = try XCTraceSignposts.parse(
           try await exportXCTrace(xctrace, xpath: XCTraceSignposts.xpath)
         )
-        .filter { $0.subsystem == subsystem }
+        .filter { $0.subsystem == subsystem && (category == nil || $0.category == category) }
         // Export the tables in parallel; each export is a separate xctrace process.
         let tables = try await schema.asyncMap(numberOfConcurrentTasks: UInt(schema.count)) {
           name in

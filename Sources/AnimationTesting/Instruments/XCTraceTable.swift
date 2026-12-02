@@ -161,6 +161,15 @@ public enum InstrumentsImport {
     let offset =
       traceBegins[occurrence].time - Double(recordedBegins[occurrence].time) / 1_000_000_000
     var merged = trace
+    // Importing the same recording again replaces its earlier rows instead of adding them twice.
+    let importedBefore = trace.events.contains {
+      $0.name == "instruments.imported" && $0.input["source"] == source
+    }
+    merged.events.removeAll { event in
+      event.name.hasPrefix("instruments.")
+        && (event.input["source"] == source || (importedBefore && event.input["source"] == nil))
+    }
+    merged.artifacts.removeAll { $0.kind == "instruments" && $0.path == source }
     var imported: [EventRecord] = []
     // Rows outside the scenario would move the trace end and belong to other work.
     let traceEnd = max(trace.frames.last?.time ?? 0, trace.events.last?.time ?? 0)
@@ -175,7 +184,7 @@ public enum InstrumentsImport {
           outside += 1
           continue
         }
-        var input = ["schema": table.schema]
+        var input = ["schema": table.schema, "source": source]
         for (key, cell) in row where key != "start" && key != "duration" {
           input[key] = cell.display
         }

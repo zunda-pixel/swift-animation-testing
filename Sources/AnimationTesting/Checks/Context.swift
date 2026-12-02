@@ -515,151 +515,178 @@ struct Context {
       )
     }
     var findings: [Finding] = []
+    // Parts that cannot be judged are recorded, and every independent expectation is
+    // still evaluated; confirmed failures win over unknown parts.
+    var unknown: Outcome?
+    func markUnknown(_ outcome: Outcome) {
+      if unknown == nil { unknown = outcome }
+    }
+    let maximumAge = spec.maximumSampleAge ?? defaultMaximumSamplingGap
     let states = trace.events.filter {
       $0.name == spec.stateEvent && $0.kind == .state && $0.time <= time
     }
     if !spec.state.isEmpty {
-      guard let latest = states.last else {
-        return .inconclusive(
-          "No \(spec.stateEvent) snapshot before \(format(time)) s.",
-          window: (time, time)
+      // State snapshots record changes only while the probe samples, so an old snapshot
+      // stands for the current state only if sampling continued through the stable period
+      // up to the final-state time.
+      let covered = (time - spec.stableFor, time)
+      if let gap = unobserved(covered, maximum: maximumAge, leading: maximumAge, frames: 0) {
+        markUnknown(
+          .inconclusive(
+            "State was not sampled through \(format(time)) s: \(gap.summary)",
+            window: (time, time)
+          )
+        )
+      } else if let last = cadenceFrames.last(where: { $0.time <= time }),
+        time - last.time > maximumAge
+      {
+        markUnknown(
+          .inconclusive(
+            "State was last sampled \(format((time - last.time) * 1000, digits: 1)) ms before \(format(time)) s.",
+            window: (time, time)
+          )
         )
       }
-      for key in spec.state.keys.sorted() {
-        let expected = spec.state[key]
-        let actual = latest.input[key]
-        if actual != expected {
-          findings.append(
-            Finding(
-              time: latest.time,
-              elementID: key,
-              expected: "\(key) = \(expected ?? "nil")",
-              actual: "\(key) = \(actual ?? "nil")",
-              message: "State \(key) did not settle to the expected value."
+      if let latest = states.last {
+        for key in spec.state.keys.sorted() {
+          let expected = spec.state[key]
+          let actual = latest.input[key]
+          if actual != expected {
+            findings.append(
+              Finding(
+                time: latest.time,
+                elementID: key,
+                expected: "\(key) = \(expected ?? "nil")",
+                actual: "\(key) = \(actual ?? "nil")",
+                message: "State \(key) did not settle to the expected value."
+              )
             )
-          )
+          }
         }
+      } else {
+        markUnknown(
+          .inconclusive(
+            "No \(spec.stateEvent) snapshot before \(format(time)) s.",
+            window: (time, time)
+          )
+        )
       }
       // A completion that changes state late, after an earlier settled snapshot, is reported with its time.
       if spec.stableFor > 0 {
-        // The state at the start of the stable period must have been recorded.
-        guard let earliest = states.first, earliest.time <= time - spec.stableFor else {
-          return preservingFailures(
-            findings,
+        if let earliest = states.first, earliest.time <= time - spec.stableFor {
+          let changes = states.adjacentPairs().filter {
+            $0.0.input != $0.1.input && $0.1.time > time - spec.stableFor
+          }
+          for (before, after) in changes {
+            let changed = Set(before.input.keys).union(after.input.keys).filter {
+              before.input[$0] != after.input[$0]
+            }.sorted()
+            findings.append(
+              Finding(
+                time: after.time,
+                elementID: changed.joined(separator: ","),
+                expected: "no state change in the last \(format(spec.stableFor)) s",
+                actual: changed.map {
+                  "\($0): \(before.input[$0] ?? "nil") → \(after.input[$0] ?? "nil")"
+                }
+                .joined(separator: "; "),
+                message: "State changed after the interaction should have settled."
+              )
+            )
+          }
+        } else {
+          // The state at the start of the stable period must have been recorded.
+          markUnknown(
             .inconclusive(
               "No \(spec.stateEvent) snapshot at or before \(format(time - spec.stableFor)) s, the start of the \(format(spec.stableFor)) s stable period.",
               window: (time, time)
             )
           )
         }
-        let changes = states.adjacentPairs().filter {
-          $0.0.input != $0.1.input && $0.1.time > time - spec.stableFor
-        }
-        for (before, after) in changes {
-          let changed = Set(before.input.keys).union(after.input.keys).filter {
-            before.input[$0] != after.input[$0]
-          }.sorted()
-          findings.append(
-            Finding(
-              time: after.time,
-              elementID: changed.joined(separator: ","),
-              expected: "no state change in the last \(format(spec.stableFor)) s",
-              actual: changed.map {
-                "\($0): \(before.input[$0] ?? "nil") → \(after.input[$0] ?? "nil")"
-              }
-              .joined(separator: "; "),
-              message: "State changed after the interaction should have settled."
-            )
-          )
-        }
       }
     }
     if !spec.elements.isEmpty {
-      guard let frame = cadenceFrames.last(where: { $0.time <= time }) else {
-        return preservingFailures(
-          findings,
-          .inconclusive("No frame at or before \(format(time)) s.", window: (time, time))
-        )
-      }
-      let maximumAge = spec.maximumSampleAge ?? defaultMaximumSamplingGap
-      guard time - frame.time <= maximumAge else {
-        return preservingFailures(
-          findings,
+      if let frame = cadenceFrames.last(where: { $0.time <= time }), time - frame.time <= maximumAge
+      {
+        for expectation in spec.elements {
+          let observation = frame.observation(expectation.id)
+          // An unresolved element is not evidence of absence: it may be a tracking failure.
+          if observation?.status == .notFound || observation == nil {
+            markUnknown(
+              .inconclusive(
+                "\(expectation.id) could not be resolved at \(format(frame.time)) s.",
+                window: (time, time),
+                frames: 1
+              )
+            )
+            continue
+          }
+          let visible = observation?.isVisible ?? false
+          if let expectedVisible = expectation.visible, expectedVisible != visible {
+            findings.append(
+              Finding(
+                time: frame.time,
+                frameIndex: frame.index,
+                elementID: expectation.id,
+                expected: expectedVisible ? "visible" : "not visible",
+                actual: visible ? "visible" : "not visible",
+                message: "\(expectation.id) visibility did not settle as expected."
+              )
+            )
+          }
+          if let rect = expectation.frame {
+            if let actual = observation?.frame {
+              let t = expectation.tolerance
+              if abs(rect.x - actual.x) > t || abs(rect.y - actual.y) > t
+                || abs(rect.width - actual.width) > t || abs(rect.height - actual.height) > t
+              {
+                findings.append(
+                  Finding(
+                    time: frame.time,
+                    frameIndex: frame.index,
+                    elementID: expectation.id,
+                    expected: describe(rect) + " ± \(format(t, digits: 2))",
+                    actual: describe(actual),
+                    message: "\(expectation.id) did not settle at the expected frame."
+                  )
+                )
+              }
+            } else if observation?.status == .detached {
+              // An expected frame needs observed geometry; a detached element has none.
+              findings.append(
+                Finding(
+                  time: frame.time,
+                  frameIndex: frame.index,
+                  elementID: expectation.id,
+                  expected: describe(rect),
+                  actual: "not in a window",
+                  message: "\(expectation.id) was not on screen to settle at the expected frame."
+                )
+              )
+            } else {
+              markUnknown(
+                .inconclusive(
+                  "\(expectation.id) had no geometry at \(format(frame.time)) s.",
+                  window: (time, time),
+                  frames: 1
+                )
+              )
+            }
+          }
+        }
+      } else if let frame = cadenceFrames.last(where: { $0.time <= time }) {
+        markUnknown(
           .inconclusive(
             "The latest sample is \(format((time - frame.time) * 1000, digits: 1)) ms before \(format(time)) s; geometry at that time was not observed (limit \(format(maximumAge * 1000, digits: 1)) ms).",
             window: (time, time),
             frames: 1
           )
         )
-      }
-      for expectation in spec.elements {
-        let observation = frame.observation(expectation.id)
-        // An unresolved element is not evidence of absence: it may be a tracking failure.
-        if observation?.status == .notFound || observation == nil {
-          return preservingFailures(
-            findings,
-            .inconclusive(
-              "\(expectation.id) could not be resolved at \(format(frame.time)) s.",
-              window: (time, time),
-              frames: 1
-            )
-          )
-        }
-        let visible = observation?.isVisible ?? false
-        if let expectedVisible = expectation.visible, expectedVisible != visible {
-          findings.append(
-            Finding(
-              time: frame.time,
-              frameIndex: frame.index,
-              elementID: expectation.id,
-              expected: expectedVisible ? "visible" : "not visible",
-              actual: visible ? "visible" : "not visible",
-              message: "\(expectation.id) visibility did not settle as expected."
-            )
-          )
-        }
-        if expectation.frame != nil, observation?.frame == nil {
-          // An expected frame needs observed geometry; a detached element has none.
-          guard observation?.status == .detached else {
-            return preservingFailures(
-              findings,
-              .inconclusive(
-                "\(expectation.id) had no geometry at \(format(frame.time)) s.",
-                window: (time, time),
-                frames: 1
-              )
-            )
-          }
-          findings.append(
-            Finding(
-              time: frame.time,
-              frameIndex: frame.index,
-              elementID: expectation.id,
-              expected: describe(expectation.frame ?? Rect(x: 0, y: 0, width: 0, height: 0)),
-              actual: "not in a window",
-              message: "\(expectation.id) was not on screen to settle at the expected frame."
-            )
-          )
-        }
-        if let rect = expectation.frame, let actual = observation?.frame {
-          let t = expectation.tolerance
-          if abs(rect.x - actual.x) > t || abs(rect.y - actual.y) > t
-            || abs(rect.width - actual.width) > t || abs(rect.height - actual.height) > t
-          {
-            findings.append(
-              Finding(
-                time: frame.time,
-                frameIndex: frame.index,
-                elementID: expectation.id,
-                expected: describe(rect) + " ± \(format(t, digits: 2))",
-                actual: describe(actual),
-                message: "\(expectation.id) did not settle at the expected frame."
-              )
-            )
-          }
-        }
+      } else {
+        markUnknown(.inconclusive("No frame at or before \(format(time)) s.", window: (time, time)))
       }
     }
+    if let unknown { return preservingFailures(findings, unknown) }
     let summary =
       findings.isEmpty
       ? "State and geometry matched at \(format(time)) s."

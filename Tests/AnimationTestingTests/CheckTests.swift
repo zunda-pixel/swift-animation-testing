@@ -867,3 +867,33 @@ private func openTrace(
     #expect(result.findings.first?.actual == "3 events")
   }
 }
+
+@Suite struct TenthReviewTests {
+  @Test func requiresStateSamplingThroughTheFinalTime() {
+    var builder = TraceBuilder()
+    // Sampling stops at 0.2 s; a later event moves the trace end to 1.0 s.
+    builder.addFrames(count: 12) { _ in [] }
+    builder.event("state", .state, at: 0.0, input: ["selected": "none"])
+    builder.event("late", .instant, at: 1.0)
+    let check = Check("final", .finalState(FinalState(at: .traceEnd, state: ["selected": "none"])))
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+  }
+
+  @Test func evaluatesGeometryWhenStateIsMissing() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 10) { _ in [ElementObservation(id: "title", status: .detached)] }
+    let check = Check(
+      "final",
+      .finalState(
+        FinalState(
+          at: .traceEnd,
+          state: ["selected": "Alex"],
+          elements: [ElementExpectation(id: "title", visible: true)]
+        )
+      )
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .fail)
+    #expect(result.findings.first?.elementID == "title")
+  }
+}

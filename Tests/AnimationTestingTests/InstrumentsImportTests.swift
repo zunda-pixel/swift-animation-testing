@@ -197,3 +197,44 @@ import Testing
     #expect(abs((hitch?.time ?? 0) - 0.7) < 1e-9)
   }
 }
+
+@Suite struct InstrumentsReimportTests {
+  @Test func replacesAnEarlierImportOfTheSameRecording() throws {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    let url = try #require(
+      Bundle.module.url(forResource: "hitches", withExtension: "xml", subdirectory: "Fixtures")
+    )
+    let table = try XCTraceTable.parse(Data(contentsOf: url))
+    let signposts = [
+      XCTraceSignpost(
+        time: 1_000_000_000,
+        eventType: "Begin",
+        identifier: "1",
+        name: "transition.open",
+        subsystem: "s",
+        category: "c",
+        message: "",
+        process: "Example (42)"
+      )
+    ]
+    let once = try InstrumentsImport.merge(
+      into: builder.build(),
+      signposts: signposts,
+      tables: [table],
+      anchor: "transition.open",
+      source: "run.trace"
+    )
+    let twice = try InstrumentsImport.merge(
+      into: once,
+      signposts: signposts,
+      tables: [table],
+      anchor: "transition.open",
+      source: "run.trace"
+    )
+    #expect(twice.events.filter { $0.name == "instruments.hitches" }.count == 1)
+    #expect(twice.events.filter { $0.name == "instruments.imported" }.count == 1)
+    #expect(twice.artifacts.filter { $0.kind == "instruments" }.count == 1)
+  }
+}
