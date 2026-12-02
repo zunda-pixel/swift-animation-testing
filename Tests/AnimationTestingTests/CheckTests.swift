@@ -814,3 +814,56 @@ private func openTrace(
     #expect(XCTraceSignposts.intervals(rows).map(\.duration).sorted() == [20, 40])
   }
 }
+
+@Suite struct NinthReviewTests {
+  @Test func keepsGeometryFailuresAcrossASamplingGap() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.0)
+    builder.event("transition.open", .end, at: 0.4)
+    let drifted = { (time: Double) in
+      [observed("title", x: 60), observed("divider", x: 0, width: 1)]
+    }
+    builder.addFrames(count: 4, drifted)
+    // 100 ms without samples, then sampling resumes past the window end.
+    builder.addFrames(from: 0.15, count: 20, drifted)
+    let check = Check(
+      "title",
+      .relativePosition(
+        RelativePosition(
+          subject: "title",
+          .minX,
+          reference: "divider",
+          .minX,
+          expected: .value(20),
+          tolerance: 1,
+          window: TimeWindow(
+            from: .event("transition.open", .begin),
+            to: .event("transition.open", .end)
+          )
+        )
+      )
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .fail)
+    #expect(result.summary.contains("could not be judged"))
+  }
+
+  @Test func keepsCountFailuresWhenAnIntervalHasNoEnd() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 30) { _ in [] }
+    builder.event("relayout", .begin, at: 0.1, id: 1)
+    builder.event("relayout", .end, at: 0.12, id: 1)
+    builder.event("relayout", .begin, at: 0.2, id: 2)
+    builder.event("relayout", .end, at: 0.22, id: 2)
+    builder.event("relayout", .begin, at: 0.3, id: 3)
+    let budget = EventBudget(
+      name: "relayout",
+      window: .wholeTrace,
+      maximumCount: 1,
+      maximumTotalDuration: 1
+    )
+    let result = Evaluator.evaluate(Check("budget", .eventBudget(budget)), on: builder.build())
+    #expect(result.status == .fail)
+    #expect(result.findings.first?.actual == "3 events")
+  }
+}

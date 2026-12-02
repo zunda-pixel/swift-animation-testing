@@ -125,14 +125,14 @@ struct Context {
         frames: frames.count
       )
     }
-    if let outcome = unobserved(
+    // An unsampled interval is reported after the samples are judged, so confirmed
+    // violations in the sampled frames still fail.
+    let gap = unobserved(
       window,
       maximum: spec.maximumSamplingGap,
       leading: spec.maximumLeadingGap,
       frames: frames.count
-    ) {
-      return outcome
-    }
+    )
     let pairs: [(FrameRecord, Double)] = frames.compactMap { frame in
       guard let subject = frame.observation(spec.subject), subject.status == .observed,
         let a = subject.frame,
@@ -181,6 +181,7 @@ struct Context {
       findings.isEmpty
       ? "\(label) stayed within \(format(spec.tolerance, digits: 2)) pt of \(format(expected, digits: 2)) pt (worst \(format(worst, digits: 2)) pt over \(pairs.count) frames)."
       : "\(label) deviated by up to \(format(worst, digits: 2)) pt in \(findings.count) of \(pairs.count) frames."
+    if let gap { return preservingFailures(findings, gap) }
     return Outcome(
       status: findings.isEmpty ? .pass : .fail,
       summary: summary,
@@ -206,14 +207,14 @@ struct Context {
         frames: frames.count
       )
     }
-    if let outcome = unobserved(
+    // An unsampled interval is reported after the samples are judged, so confirmed
+    // violations in the sampled frames still fail.
+    let gap = unobserved(
       window,
       maximum: spec.maximumSamplingGap,
       leading: spec.maximumLeadingGap,
       frames: frames.count
-    ) {
-      return outcome
-    }
+    )
     // Matching elements in the order they first appear, which keeps findings deterministic.
     let ids = OrderedSet(frames.flatMap { $0.observations.map(\.id) }.filter(spec.elements.matches))
     guard !ids.isEmpty else {
@@ -280,6 +281,7 @@ struct Context {
       findings.isEmpty
       ? "\(ids.count) elements moved within the allowed speed over \(steps) steps (worst \(format(worstRatio * 100, digits: 1))% of the limit)."
       : "\(findings.count) jumps across \(Set(findings.compactMap(\.elementID)).count) elements."
+    if let gap { return preservingFailures(findings, gap) }
     return Outcome(
       status: findings.isEmpty ? .pass : .fail,
       summary: summary,
@@ -305,14 +307,14 @@ struct Context {
         frames: frames.count
       )
     }
-    if let outcome = unobserved(
+    // An unsampled interval is reported after the samples are judged, so confirmed
+    // violations in the sampled frames still fail.
+    let gap = unobserved(
       window,
       maximum: spec.maximumSamplingGap,
       leading: spec.maximumLeadingGap,
       frames: frames.count
-    ) {
-      return outcome
-    }
+    )
     let ids = first.observations.filter { spec.elements.matches($0.id) && $0.isVisible }.map(\.id)
       .sorted()
     guard !ids.isEmpty else {
@@ -400,6 +402,7 @@ struct Context {
       findings.isEmpty
       ? "\(ids.count) elements stayed visible\(spec.container.map { " inside \($0)" } ?? "") for \(frames.count) frames."
       : "\(findings.count) observations of \(Set(findings.compactMap(\.elementID)).count) elements were not visible\(spec.container.map { " inside \($0)" } ?? "")."
+    if let gap { return preservingFailures(findings, gap) }
     return Outcome(
       status: findings.isEmpty ? .pass : .fail,
       summary: summary,
@@ -425,14 +428,14 @@ struct Context {
         frames: frames.count
       )
     }
-    if let outcome = unobserved(
+    // An unsampled interval is reported after the samples are judged, so confirmed
+    // violations in the sampled frames still fail.
+    let gap = unobserved(
       window,
       maximum: spec.maximumSamplingGap,
       leading: spec.maximumLeadingGap,
       frames: frames.count
-    ) {
-      return outcome
-    }
+    )
     var findings: [Finding] = []
     var compared = 0
     var seen = Set<String>()
@@ -490,6 +493,7 @@ struct Context {
       findings.isEmpty
       ? "No overlap in \(compared) pairwise comparisons."
       : "\(findings.count) overlapping pairs."
+    if let gap { return preservingFailures(findings, gap) }
     return Outcome(
       status: findings.isEmpty ? .pass : .fail,
       summary: summary,
@@ -706,6 +710,9 @@ struct Context {
     var findings: [Finding] = []
     // Measured work carries its duration; an interval's duration is the time to its end.
     var total = 0.0
+    // An interval without an end leaves the total unknown; it is reported after the
+    // count and duplicate limits, which do not depend on it.
+    var unknownDuration: Outcome?
     for event in events {
       if let duration = event.duration {
         total += duration
@@ -715,8 +722,8 @@ struct Context {
             && (event.intervalID == nil || $0.intervalID == event.intervalID)
         }
         guard let end else {
-          if spec.maximumTotalDuration != nil {
-            return .inconclusive(
+          if spec.maximumTotalDuration != nil, unknownDuration == nil {
+            unknownDuration = .inconclusive(
               "\(event.name) began at \(format(event.time)) s and never ended, so its duration is unknown.",
               window: window
             )
@@ -736,6 +743,7 @@ struct Context {
         )
       )
     }
+    // The known part of the total can already exceed the budget, since unknown time only adds to it.
     if let maximum = spec.maximumTotalDuration, total > maximum {
       findings.append(
         Finding(
@@ -769,6 +777,7 @@ struct Context {
         }
       }
     }
+    if let unknownDuration { return preservingFailures(findings, unknownDuration) }
     let summary =
       findings.isEmpty
       ? "\(events.count) \(spec.name.pattern) events, \(format(total * 1000, digits: 2)) ms total, no budget exceeded."
@@ -832,6 +841,7 @@ struct Context {
       )
     }
     var frameCount: Int?
+    var gap: Outcome?
     if let selector = spec.stillElements {
       let frames = frames(in: window)
       frameCount = frames.count
@@ -845,14 +855,13 @@ struct Context {
           )
         )
       }
-      if let outcome = unobserved(
+      // Judge the samples first; an unsampled interval is reported afterwards.
+      gap = unobserved(
         window,
         maximum: spec.maximumSamplingGap,
         leading: spec.maximumLeadingGap,
         frames: frames.count
-      ) {
-        return preservingFailures(findings, outcome)
-      }
+      )
       var reference: [String: Rect] = [:]
       var reported = Set<String>()
       var lostTracking: (id: String, time: Double)?
@@ -924,6 +933,7 @@ struct Context {
         )
       }
     }
+    if let gap { return preservingFailures(findings, gap) }
     let summary =
       findings.isEmpty
       ? "Nothing ran or moved after \(format(window.start)) s."
