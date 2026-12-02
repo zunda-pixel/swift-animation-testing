@@ -204,7 +204,8 @@ when the run did not produce it the result is `inconclusive`. Missing anchors, l
 coverage, absent instrumentation, unknown Slow Animations state when a check needs it, an
 unfinished scenario and insufficient video alignment are `inconclusive`. A check that needs a
 physical device is `unsupported` on a simulator trace. None of these count as a pass. Required
-checks decide the report; optional checks are reported without affecting the exit code.
+checks decide the report; optional checks are reported without affecting the exit code, so a
+suite with only optional checks passes.
 
 ## What is observed, and what is not
 

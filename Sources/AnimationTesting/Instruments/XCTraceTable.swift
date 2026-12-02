@@ -120,11 +120,14 @@ public struct XCTraceTable: Sendable, Equatable {
 
 public enum InstrumentsImportError: Error, Equatable, CustomStringConvertible {
   case anchorMissing(String)
+  case ambiguousEarlierImports(sources: [String])
 
   public var description: String {
     switch self {
     case .anchorMissing(let detail):
       "Cannot align the Instruments recording with the trace: \(detail)"
+    case .ambiguousEarlierImports(let sources):
+      "The trace has rows from earlier imports without a source (\(sources.joined(separator: ", "))), so the rows of this recording cannot be told apart. Import into a trace without those imports."
     }
   }
 }
@@ -164,6 +167,20 @@ public enum InstrumentsImport {
     // Importing the same recording again replaces its earlier rows instead of adding them twice.
     let importedBefore = trace.events.contains {
       $0.name == "instruments.imported" && $0.input["source"] == source
+    }
+    // Rows from imports that predate the source field can be removed only when they all
+    // came from this recording.
+    let earlierSources = Array(
+      Set(
+        trace.events.filter { $0.name == "instruments.imported" }.compactMap { $0.input["source"] }
+      )
+    ).sorted()
+    let hasSourcelessRows = trace.events.contains {
+      $0.name.hasPrefix("instruments.") && $0.name != "instruments.imported"
+        && $0.input["source"] == nil
+    }
+    if importedBefore, hasSourcelessRows, earlierSources.count > 1 {
+      throw InstrumentsImportError.ambiguousEarlierImports(sources: earlierSources)
     }
     merged.events.removeAll { event in
       event.name.hasPrefix("instruments.")

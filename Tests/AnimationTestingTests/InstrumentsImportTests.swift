@@ -238,3 +238,44 @@ import Testing
     #expect(twice.artifacts.filter { $0.kind == "instruments" }.count == 1)
   }
 }
+
+@Suite struct InstrumentsLegacyImportTests {
+  @Test func refusesToGuessWhichSourcelessRowsBelongToARecording() throws {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    // Two imports that predate the source field, with rows that carry no source.
+    builder.event("instruments.imported", .instant, at: 0.5, input: ["source": "a.trace"])
+    builder.event("instruments.imported", .instant, at: 0.5, input: ["source": "b.trace"])
+    builder.event(
+      "instruments.hitches",
+      .measure,
+      at: 0.6,
+      input: ["schema": "hitches"],
+      duration: 0.01
+    )
+    let signposts = [
+      XCTraceSignpost(
+        time: 1_000_000_000,
+        eventType: "Begin",
+        identifier: "1",
+        name: "transition.open",
+        subsystem: "s",
+        category: "c",
+        message: "",
+        process: "Example (42)"
+      )
+    ]
+    #expect(
+      throws: InstrumentsImportError.ambiguousEarlierImports(sources: ["a.trace", "b.trace"])
+    ) {
+      try InstrumentsImport.merge(
+        into: builder.build(),
+        signposts: signposts,
+        tables: [],
+        anchor: "transition.open",
+        source: "a.trace"
+      )
+    }
+  }
+}

@@ -1103,3 +1103,40 @@ private func openTrace(
     #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
   }
 }
+
+@Suite struct FifteenthReviewTests {
+  @Test func countsAnUnresolvedTailAgainstContinuityCoverage() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 20) { time in
+      time < 0.05
+        ? [observed("bubble", x: 0, y: 300)] : [ElementObservation(id: "bubble", status: .notFound)]
+    }
+    let check = Check(
+      "steady",
+      .continuity(
+        Continuity(
+          elements: "bubble",
+          edge: .minY,
+          maximumSpeed: 60,
+          allowance: 1,
+          window: .wholeTrace
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+  }
+
+  @Test func passesASuiteWithOnlyOptionalChecks() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.1)
+    builder.event("transition.open", .end, at: 0.4)
+    let check = Check(
+      "slow",
+      required: false,
+      .intervalDuration(IntervalDuration(name: "transition.open", maximum: 0.01))
+    )
+    let report = Evaluator.evaluate(CheckSuite(id: "s", checks: [check]), on: builder.build())
+    #expect(report.status == .pass)
+    #expect(report.exitCode == 0)
+  }
+}

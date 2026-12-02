@@ -37,7 +37,8 @@ public struct Report: Codable, Sendable, Equatable {
 
   /// The worst status among required checks; optional checks never fail the suite.
   public var status: CheckStatus {
-    results.filter(\.required).map(\.status).max() ?? .inconclusive
+    // With no required checks there is nothing to fail; optional results never decide the suite.
+    results.filter(\.required).map(\.status).max() ?? .pass
   }
 
   /// Process exit code for CI: 0 pass, 1 fail, 2 inconclusive or unsupported.

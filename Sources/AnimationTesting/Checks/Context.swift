@@ -245,9 +245,10 @@ struct Context {
         else { return nil }
         return (frame, spec.edge.value(of: rect))
       }
-      // Coverage is judged from the element's first to last observation in the window.
-      if let first = samples.first, let last = samples.last {
-        let span = frames.filter { $0.time >= first.0.time && $0.time <= last.0.time }.count
+      // Coverage runs from the element's first observation to the end of the window, so an
+      // element that stops resolving partway through counts as lost tracking.
+      if let first = samples.first {
+        let span = frames.filter { $0.time >= first.0.time }.count
         if Double(samples.count) / Double(max(span, 1)) < spec.minimumCoverage {
           lowCoverage.append(id)
         }
