@@ -172,7 +172,7 @@
           input: ["animator": name, "position": Self.describe(position)]
         )
         recordState("completion")
-        DispatchQueue.main.async { [self] in
+        Task { @MainActor [self] in
           guard isLive(token) else { return }
           recordState("after completion")
           stopPolling()
@@ -225,13 +225,16 @@
         animator.pauseAnimation()
         recordState("pauseAnimation")
         scrubbing = true
-        scrub(animator, fractions: fractions[...], hold: hold, finish: finish, token: token)
+        Task { @MainActor [self] in
+          await scrub(animator, fractions: fractions, hold: hold, finish: finish, token: token)
+        }
       case .reverse(let after, let resumeAfter):
         if animator.state == .inactive {
           animator.startAnimation()
           recordState("startAnimation")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + after) { [self] in
+        Task { @MainActor [self] in
+          try? await Task.sleep(for: .seconds(after))
           // The animation may already have finished; continuing an inactive animator is an error.
           guard isLive(token), animator.state == .active, animator.isInterruptible else {
             return
@@ -248,46 +251,44 @@
           animator.continueAnimation(withTimingParameters: nil, durationFactor: 1)
           recordState("continueAnimation reversed")
           guard let resumeAfter else { return }
-          DispatchQueue.main.asyncAfter(deadline: .now() + resumeAfter) { [self] in
-            guard isLive(token), animator.state == .active, animator.isInterruptible else {
-              return
-            }
-            animator.pauseAnimation()
-            animator.isReversed = false
-            instrumentation.event(
-              "animator.reverse",
-              input: [
-                "animator": name, "fraction": "\(animator.fractionComplete)", "reversed": "false",
-              ]
-            )
-            animator.continueAnimation(withTimingParameters: nil, durationFactor: 1)
-            recordState("continueAnimation forward")
+          try? await Task.sleep(for: .seconds(resumeAfter))
+          guard isLive(token), animator.state == .active, animator.isInterruptible else {
+            return
           }
+          animator.pauseAnimation()
+          animator.isReversed = false
+          instrumentation.event(
+            "animator.reverse",
+            input: [
+              "animator": name, "fraction": "\(animator.fractionComplete)", "reversed": "false",
+            ]
+          )
+          animator.continueAnimation(withTimingParameters: nil, durationFactor: 1)
+          recordState("continueAnimation forward")
         }
       }
     }
 
+    /// Holds each fraction in turn, then finishes. Each fraction moves on only after its
+    /// commit sample and the rest of the hold, so a short hold cannot sample a later fraction.
     private func scrub(
       _ animator: UIViewPropertyAnimator,
-      fractions: ArraySlice<CGFloat>,
+      fractions: [CGFloat],
       hold: TimeInterval,
       finish: Finish,
       token: Token
-    ) {
-      // A scrub whose run ended was already settled by `runEnded`.
-      guard scrubbing, isLive(token) else { return }
-      guard let fraction = fractions.first else {
-        settle(animator, finish)
-        return
-      }
-      animator.fractionComplete = fraction
-      let started = CACurrentMediaTime()
-      // Three read-back points, to establish when presentation reflects the new progress.
-      let immediate = probe.sampleNow(label: "scrub \(fraction) immediate")
-      CATransaction.flush()
-      let flushed = probe.sampleNow(label: "scrub \(fraction) after flush")
-      recordState("fractionComplete \(fraction)")
-      probe.sampleAfterNextCommit(label: "scrub \(fraction) next commit") { [self] nextCommit in
+    ) async {
+      for fraction in fractions {
+        // A scrub whose run ended was already settled by `runEnded`.
+        guard scrubbing, isLive(token) else { return }
+        animator.fractionComplete = fraction
+        let started = CACurrentMediaTime()
+        // Three read-back points, to establish when presentation reflects the new progress.
+        let immediate = probe.sampleNow(label: "scrub \(fraction) immediate")
+        CATransaction.flush()
+        let flushed = probe.sampleNow(label: "scrub \(fraction) after flush")
+        recordState("fractionComplete \(fraction)")
+        let nextCommit = await probe.sampleAfterNextCommit(label: "scrub \(fraction) next commit")
         guard isLive(token) else { return }
         instrumentation.event(
           "animator.scrub",
@@ -301,19 +302,11 @@
             "frameNextCommit": nextCommit.map(String.init) ?? "none",
           ]
         )
-        // Move to the next fraction only after this one's commit sample, then for the rest
-        // of the hold, so a short hold cannot sample a later fraction.
-        let remaining = max(0, hold - (CACurrentMediaTime() - started))
-        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [self] in
-          scrub(
-            animator,
-            fractions: fractions.dropFirst(),
-            hold: hold,
-            finish: finish,
-            token: token
-          )
-        }
+        let remaining = hold - (CACurrentMediaTime() - started)
+        if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
       }
+      guard scrubbing, isLive(token) else { return }
+      settle(animator, finish)
     }
 
     /// Ends a scrub as its mode asks.

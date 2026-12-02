@@ -215,6 +215,12 @@
       "hitches", "potential-hangs",
     ]
     @Option(help: "Output trace; defaults to updating the input.") var output: String?
+    @Option(help: "Which anchor begin in the trace to align on, counting from 0.")
+    var occurrence: Int = 0
+    @Option(
+      help:
+        "Which anchor begin in the Instruments recording matches it, when the recordings hold different numbers."
+    ) var recordingOccurrence: Int?
 
     func run() async throws {
       try await reportingDataErrors {
@@ -235,6 +241,8 @@
           signposts: signposts,
           tables: tables,
           anchor: anchor,
+          occurrence: occurrence,
+          recordingOccurrence: recordingOccurrence,
           process: process,
           source: xctrace
         )

@@ -121,6 +121,7 @@ public struct XCTraceTable: Sendable, Equatable {
 public enum InstrumentsImportError: Error, Equatable, CustomStringConvertible {
   case anchorMissing(String)
   case ambiguousEarlierImports(sources: [String])
+  case ambiguousAnchor(anchor: String, trace: Int, recording: Int)
 
   public var description: String {
     switch self {
@@ -128,6 +129,8 @@ public enum InstrumentsImportError: Error, Equatable, CustomStringConvertible {
       "Cannot align the Instruments recording with the trace: \(detail)"
     case .ambiguousEarlierImports(let sources):
       "The trace has rows from earlier imports without a source (\(sources.joined(separator: ", "))), so the rows of this recording cannot be told apart. Import into a trace without those imports."
+    case .ambiguousAnchor(let anchor, let trace, let recording):
+      "The trace has \(trace) \(anchor) begins but the Instruments recording has \(recording), so the same occurrence cannot be paired by position. Choose the recording's occurrence explicitly."
     }
   }
 }
@@ -154,6 +157,7 @@ public enum InstrumentsImport {
     tables: [XCTraceTable],
     anchor: String,
     occurrence: Int = 0,
+    recordingOccurrence: Int? = nil,
     process: String? = nil,
     source: String
   ) throws -> AnimationTrace {
@@ -166,13 +170,23 @@ public enum InstrumentsImport {
     guard traceBegins.indices.contains(occurrence) else {
       throw InstrumentsImportError.anchorMissing("the trace has no \(anchor) begin #\(occurrence)")
     }
-    guard recordedBegins.indices.contains(occurrence) else {
+    // Instruments can record anchors the probe did not, such as ones before it attached, so
+    // positions pair the same interval only when both recordings hold the same number.
+    if recordingOccurrence == nil, recordedBegins.count != traceBegins.count {
+      throw InstrumentsImportError.ambiguousAnchor(
+        anchor: anchor,
+        trace: traceBegins.count,
+        recording: recordedBegins.count
+      )
+    }
+    let recorded = recordingOccurrence ?? occurrence
+    guard recordedBegins.indices.contains(recorded) else {
       throw InstrumentsImportError.anchorMissing(
-        "the Instruments recording has no \(anchor) begin signpost #\(occurrence)"
+        "the Instruments recording has no \(anchor) begin signpost #\(recorded)"
       )
     }
     let offset =
-      traceBegins[occurrence].time - Double(recordedBegins[occurrence].time) / 1_000_000_000
+      traceBegins[occurrence].time - Double(recordedBegins[recorded].time) / 1_000_000_000
     var merged = trace
     // Importing the same recording again replaces its earlier rows instead of adding them twice.
     let importedBefore = trace.events.contains {

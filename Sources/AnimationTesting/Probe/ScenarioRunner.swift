@@ -81,7 +81,8 @@
         let current = generation
         activeGeneration = current
         for step in steps {
-          DispatchQueue.main.asyncAfter(deadline: .now() + leadIn + step.at) { [self] in
+          Task { @MainActor [self] in
+            try? await Task.sleep(for: .seconds(leadIn + step.at))
             // A step that comes due after a timeout ended its run must not touch the UI.
             guard activeGeneration == current else { return }
             let executed = probe.now
@@ -97,7 +98,8 @@
         waitForEnd(start: base) { [self] status in
           activeGeneration = nil
           probe.showSyncMarker("end")
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
+          Task { @MainActor [self] in
+            try? await Task.sleep(for: .seconds(0.3))
             instrumentation.sink = nil
             let trace = probe.finish(completion: status)
             do {

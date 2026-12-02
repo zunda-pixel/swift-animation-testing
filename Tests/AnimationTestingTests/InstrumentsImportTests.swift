@@ -609,3 +609,57 @@ import Testing
     #expect(merged.events.contains { $0.name == "instruments.hitches" })
   }
 }
+
+@Suite struct InstrumentsAnchorCountTests {
+  private func signpost(at seconds: Double) -> XCTraceSignpost {
+    XCTraceSignpost(
+      time: UInt64(seconds * 1_000_000_000),
+      eventType: "Begin",
+      identifier: "1",
+      name: "transition.open",
+      subsystem: "s",
+      category: "c",
+      message: "",
+      process: "Example (42)"
+    )
+  }
+
+  private func trace() -> AnimationTrace {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    return builder.build()
+  }
+
+  @Test func refusesToPairAnchorsWhenTheCountsDiffer() {
+    // Instruments also saw an open before the probe attached.
+    #expect(
+      throws: InstrumentsImportError.ambiguousAnchor(
+        anchor: "transition.open",
+        trace: 1,
+        recording: 2
+      )
+    ) {
+      try InstrumentsImport.merge(
+        into: trace(),
+        signposts: [signpost(at: 0.2), signpost(at: 1.0)],
+        tables: [],
+        anchor: "transition.open",
+        source: "x"
+      )
+    }
+  }
+
+  @Test func alignsOnAnExplicitRecordingOccurrence() throws {
+    let merged = try InstrumentsImport.merge(
+      into: trace(),
+      signposts: [signpost(at: 0.2), signpost(at: 1.0)],
+      tables: [],
+      anchor: "transition.open",
+      recordingOccurrence: 1,
+      source: "x"
+    )
+    let marker = try #require(merged.events.first { $0.name == InstrumentsImport.marker })
+    #expect(marker.input["offset"] == "\(0.5 - 1.0)")
+  }
+}

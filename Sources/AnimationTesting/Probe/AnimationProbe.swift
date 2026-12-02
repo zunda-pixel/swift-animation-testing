@@ -194,7 +194,8 @@
           color: Self.markerColor
         )
       )
-      DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+      Task { @MainActor [weak self] in
+        try? await Task.sleep(for: .seconds(duration))
         marker.removeFromSuperview()
         self?.markerViews.removeAll { $0 === marker }
         // A marker from an earlier run must not touch the current run's records.
@@ -298,10 +299,18 @@
       completion: @escaping @MainActor (Int?) -> Void
     ) {
       guard isRunning, configuration.samplesGeometry else {
-        DispatchQueue.main.async { completion(nil) }
+        Task { @MainActor in completion(nil) }
         return
       }
       nextCommitRequests.append((label, completion))
+    }
+
+    /// Samples tracked elements after the next Core Animation commit and returns the frame
+    /// index, or `nil` when no sample can be taken (see the completion-based variant).
+    public func sampleAfterNextCommit(label: String) async -> Int? {
+      await withCheckedContinuation { continuation in
+        sampleAfterNextCommit(label: label) { continuation.resume(returning: $0) }
+      }
     }
 
     private func afterCommit() {

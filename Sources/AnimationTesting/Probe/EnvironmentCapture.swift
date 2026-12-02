@@ -111,7 +111,8 @@
         view.alpha = 1
       }
       start = CACurrentMediaTime()
-      DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+      Task { @MainActor in
+        try? await Task.sleep(for: .seconds(delay))
         let elapsed = CACurrentMediaTime() - start
         let progress = Double(view.layer.presentation()?.opacity ?? -1)
         view.layer.removeAllAnimations()

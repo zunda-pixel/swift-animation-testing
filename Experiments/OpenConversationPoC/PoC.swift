@@ -88,8 +88,12 @@ final class PoC: NSObject {
     guard env["POC_MODE"] != nil else { return }
     sampling = env["POC_SAMPLING"] != "0"
     self.window = window
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self.selectChatTab() }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { self.run() }
+    Task {
+      try? await Task.sleep(for: .seconds(1.0))
+      selectChatTab()
+      try? await Task.sleep(for: .seconds(2.0))
+      await run()
+    }
   }
 
   private var tabs: UITabBarController? { window?.rootViewController as? UITabBarController }
@@ -102,18 +106,20 @@ final class PoC: NSObject {
     tabs.selectedTab = tab
   }
 
-  private func run() {
+  /// Select at 0.5 s, show the end marker at 2.5 s and finish at 3.2 s after the start marker.
+  private func run() async {
     active = true
     let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
     link.add(to: .main, forMode: .common)
     self.link = link
     flashMarker("start")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-      self.event("action.select", ["row": "0"], duration: 0)
-      self.chat?.list.toggleSelection(at: IndexPath(item: 0, section: 0))
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { self.flashMarker("end") }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { self.finish() }
+    try? await Task.sleep(for: .seconds(0.5))
+    event("action.select", ["row": "0"], duration: 0)
+    chat?.list.toggleSelection(at: IndexPath(item: 0, section: 0))
+    try? await Task.sleep(for: .seconds(2.0))
+    flashMarker("end")
+    try? await Task.sleep(for: .seconds(0.7))
+    finish()
   }
 
   private func flashMarker(_ name: String) {
@@ -130,13 +136,14 @@ final class PoC: NSObject {
         nextFrameTarget: link?.targetTimestamp ?? 0
       )
     )
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+    Task {
+      try? await Task.sleep(for: .seconds(0.1))
       view.removeFromSuperview()
-      self.markers.append(
+      markers.append(
         PoCTrace.Marker(
           name: name + ".removed",
           added: CACurrentMediaTime(),
-          nextFrameTarget: self.link?.targetTimestamp ?? 0
+          nextFrameTarget: link?.targetTimestamp ?? 0
         )
       )
     }
