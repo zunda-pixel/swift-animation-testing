@@ -276,3 +276,41 @@ import Testing
     }
   }
 }
+
+@Suite struct DecodingDefaultsTests {
+  private let window = #"""
+    {"start": {"reference": "traceStart"}, "end": {"reference": "traceEnd"}}
+    """#
+
+  private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+    try JSONDecoder().decode(type, from: Data(json.utf8))
+  }
+
+  @Test func appliesInitializerDefaultsToOmittedKeys() throws {
+    let scrub = try decode(
+      ScrubProgress.self,
+      #"{"animator": "open", "element": "pane", "edge": "minX", "tolerance": 2}"#
+    )
+    #expect(scrub == ScrubProgress(animator: "open", element: "pane", edge: .minX, tolerance: 2))
+    let visibility = try decode(Visibility.self, #"{"elements": "title", "window": \#(window)}"#)
+    #expect(visibility.minimumOpacity == 0.99)
+    #expect(visibility.tolerance == 0.5)
+    #expect(visibility.maximumNotFoundFraction == 0.1)
+    #expect(visibility.minimumFrames == 3)
+    let quiet = try decode(Quiescence.self, #"{"window": \#(window)}"#)
+    #expect(quiet.events.isEmpty)
+    #expect(quiet.tolerance == 0.5)
+    let final = try decode(FinalState.self, #"{"at": {"reference": "traceEnd"}}"#)
+    #expect(final == FinalState(at: .traceEnd))
+    let gaps = try decode(CallbackGaps.self, #"{"window": \#(window), "maximumInterval": 0.05}"#)
+    #expect(gaps.minimumFrames == 3)
+    let interval = try decode(IntervalDuration.self, #"{"name": "transition.open"}"#)
+    #expect(interval.occurrence == 0)
+  }
+
+  @Test func stillRequiresKeysWithoutDefaults() {
+    #expect(throws: DecodingError.self) {
+      try decode(ScrubProgress.self, #"{"animator": "open", "element": "pane", "edge": "minX"}"#)
+    }
+  }
+}

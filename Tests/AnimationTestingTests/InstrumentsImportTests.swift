@@ -478,3 +478,35 @@ import Testing
     #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
   }
 }
+
+@Suite struct InstrumentsLegacyScopeTests {
+  @Test func importsANewRecordingBesideALegacyImport() throws {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    builder.event("instruments.imported", .instant, at: 0.5)
+    builder.event("instruments.hitches", .measure, at: 0.6, input: [:], duration: 0.01)
+    let merged = try InstrumentsImport.merge(
+      into: builder.build(),
+      signposts: [
+        XCTraceSignpost(
+          time: 1_000_000_000,
+          eventType: "Begin",
+          identifier: "1",
+          name: "transition.open",
+          subsystem: "s",
+          category: "c",
+          message: "",
+          process: "Example (42)"
+        )
+      ],
+      tables: [],
+      anchor: "transition.open",
+      source: "new.trace"
+    )
+    // The legacy marker and its row stay; the new import adds its own marker.
+    #expect(merged.events.contains { $0.name == "instruments.imported" })
+    #expect(merged.events.contains { $0.name == "instruments.hitches" })
+    #expect(merged.events.contains { $0.name == InstrumentsImport.marker })
+  }
+}

@@ -706,3 +706,197 @@ public struct IntervalDuration: Codable, Sendable, Equatable {
     self.minimum = minimum
   }
 }
+
+// MARK: Decoding with the initializers' defaults
+
+extension KeyedDecodingContainer {
+  /// The value for `key`, or `value` when the key is absent.
+  fileprivate func decode<T: Decodable>(_ key: Key, default value: @autoclosure () -> T) throws -> T
+  {
+    try decodeIfPresent(T.self, forKey: key) ?? value()
+  }
+}
+
+extension RelativePosition {
+  enum CodingKeys: String, CodingKey {
+    case subject, subjectEdge, reference, referenceEdge, expected, tolerance, window,
+      minimumCoverage, minimumFrames, maximumSamplingGap, maximumLeadingGap
+  }
+
+  /// Omitted keys take the same defaults as the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    subject = try values.decode(String.self, forKey: .subject)
+    subjectEdge = try values.decode(Edge.self, forKey: .subjectEdge)
+    reference = try values.decode(String.self, forKey: .reference)
+    referenceEdge = try values.decode(Edge.self, forKey: .referenceEdge)
+    expected = try values.decode(.expected, default: .final)
+    tolerance = try values.decode(Double.self, forKey: .tolerance)
+    window = try values.decode(TimeWindow.self, forKey: .window)
+    minimumCoverage = try values.decode(.minimumCoverage, default: 0.9)
+    minimumFrames = try values.decode(.minimumFrames, default: 3)
+    maximumSamplingGap = try values.decodeIfPresent(Double.self, forKey: .maximumSamplingGap)
+    maximumLeadingGap = try values.decodeIfPresent(Double.self, forKey: .maximumLeadingGap)
+  }
+}
+
+extension Continuity {
+  enum CodingKeys: String, CodingKey {
+    case elements, edge, maximumSpeed, allowance, window, minimumCoverage, minimumFrames,
+      maximumSamplingGap, maximumLeadingGap
+  }
+
+  /// Omitted keys take the same defaults as the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    elements = try values.decode(ElementSelector.self, forKey: .elements)
+    edge = try values.decode(Edge.self, forKey: .edge)
+    maximumSpeed = try values.decode(Double.self, forKey: .maximumSpeed)
+    allowance = try values.decode(Double.self, forKey: .allowance)
+    window = try values.decode(TimeWindow.self, forKey: .window)
+    minimumCoverage = try values.decode(.minimumCoverage, default: 0.9)
+    minimumFrames = try values.decode(.minimumFrames, default: 3)
+    maximumSamplingGap = try values.decodeIfPresent(Double.self, forKey: .maximumSamplingGap)
+    maximumLeadingGap = try values.decodeIfPresent(Double.self, forKey: .maximumLeadingGap)
+  }
+}
+
+extension Visibility {
+  enum CodingKeys: String, CodingKey {
+    case elements, window, minimumOpacity, container, containerAxes, tolerance,
+      maximumNotFoundFraction, minimumFrames, maximumSamplingGap, maximumLeadingGap
+  }
+
+  /// Omitted keys take the same defaults as the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    elements = try values.decode(ElementSelector.self, forKey: .elements)
+    window = try values.decode(TimeWindow.self, forKey: .window)
+    minimumOpacity = try values.decode(.minimumOpacity, default: 0.99)
+    self.container = try values.decodeIfPresent(String.self, forKey: .container)
+    containerAxes = try values.decodeIfPresent(Axes.self, forKey: .containerAxes)
+    tolerance = try values.decode(.tolerance, default: 0.5)
+    maximumNotFoundFraction = try values.decode(.maximumNotFoundFraction, default: 0.1)
+    minimumFrames = try values.decode(.minimumFrames, default: 3)
+    maximumSamplingGap = try values.decodeIfPresent(Double.self, forKey: .maximumSamplingGap)
+    maximumLeadingGap = try values.decodeIfPresent(Double.self, forKey: .maximumLeadingGap)
+  }
+}
+
+extension NoOverlap {
+  enum CodingKeys: String, CodingKey {
+    case elements, window, tolerance, minimumFrames, maximumSamplingGap, maximumLeadingGap
+  }
+
+  /// Omitted keys take the same defaults as the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    elements = try values.decode(ElementSelector.self, forKey: .elements)
+    window = try values.decode(TimeWindow.self, forKey: .window)
+    tolerance = try values.decode(.tolerance, default: 0.5)
+    minimumFrames = try values.decode(.minimumFrames, default: 3)
+    maximumSamplingGap = try values.decodeIfPresent(Double.self, forKey: .maximumSamplingGap)
+    maximumLeadingGap = try values.decodeIfPresent(Double.self, forKey: .maximumLeadingGap)
+  }
+}
+
+extension ElementExpectation {
+  enum CodingKeys: String, CodingKey {
+    case id, visible, frame, tolerance
+  }
+
+  /// Omitted keys take the same defaults as the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    id = try values.decode(String.self, forKey: .id)
+    visible = try values.decodeIfPresent(Bool.self, forKey: .visible)
+    frame = try values.decodeIfPresent(Rect.self, forKey: .frame)
+    tolerance = try values.decode(.tolerance, default: 1)
+  }
+}
+
+extension FinalState {
+  enum CodingKeys: String, CodingKey {
+    case at, stateEvent, state, elements, stableFor, maximumSampleAge
+  }
+
+  /// Omitted keys take the same defaults as the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    at = try values.decode(TimeAnchor.self, forKey: .at)
+    stateEvent = try values.decode(.stateEvent, default: "state")
+    state = try values.decode(.state, default: [:])
+    elements = try values.decode(.elements, default: [])
+    stableFor = try values.decode(.stableFor, default: 0)
+    maximumSampleAge = try values.decodeIfPresent(Double.self, forKey: .maximumSampleAge)
+  }
+}
+
+extension Quiescence {
+  enum CodingKeys: String, CodingKey {
+    case events, stillElements, tolerance, window, minimumFrames, maximumSamplingGap,
+      maximumLeadingGap
+  }
+
+  /// Omitted keys take the same defaults as the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    events = try values.decode(.events, default: [])
+    stillElements = try values.decodeIfPresent(ElementSelector.self, forKey: .stillElements)
+    tolerance = try values.decode(.tolerance, default: 0.5)
+    window = try values.decode(TimeWindow.self, forKey: .window)
+    minimumFrames = try values.decode(.minimumFrames, default: 3)
+    maximumSamplingGap = try values.decodeIfPresent(Double.self, forKey: .maximumSamplingGap)
+    maximumLeadingGap = try values.decodeIfPresent(Double.self, forKey: .maximumLeadingGap)
+  }
+}
+
+extension CallbackGaps {
+  enum CodingKeys: String, CodingKey {
+    case window, maximumInterval, includesPrecedingInterval, minimumFrames
+  }
+
+  /// Omitted keys take the same defaults as the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    window = try values.decode(TimeWindow.self, forKey: .window)
+    maximumInterval = try values.decode(Double.self, forKey: .maximumInterval)
+    includesPrecedingInterval = try values.decodeIfPresent(
+      Bool.self,
+      forKey: .includesPrecedingInterval
+    )
+    minimumFrames = try values.decode(.minimumFrames, default: 3)
+  }
+}
+
+extension ScrubProgress {
+  enum CodingKeys: String, CodingKey {
+    case animator, element, edge, samplePoint, curve, tolerance
+  }
+
+  /// Omitted keys take the same defaults as the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    animator = try values.decode(String.self, forKey: .animator)
+    element = try values.decode(String.self, forKey: .element)
+    edge = try values.decode(Edge.self, forKey: .edge)
+    samplePoint = try values.decode(.samplePoint, default: .nextCommit)
+    curve = try values.decode(.curve, default: ScrubProgress.easeInOut)
+    tolerance = try values.decode(Double.self, forKey: .tolerance)
+  }
+}
+
+extension IntervalDuration {
+  enum CodingKeys: String, CodingKey {
+    case name, occurrence, maximum, minimum
+  }
+
+  /// Omitted keys take the same defaults as the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    name = try values.decode(String.self, forKey: .name)
+    occurrence = try values.decode(.occurrence, default: 0)
+    maximum = try values.decodeIfPresent(Double.self, forKey: .maximum)
+    minimum = try values.decodeIfPresent(Double.self, forKey: .minimum)
+  }
+}
