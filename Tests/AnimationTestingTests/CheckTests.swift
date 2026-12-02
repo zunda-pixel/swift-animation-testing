@@ -310,3 +310,42 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         #expect(result.summary.contains("precondition"))
     }
 }
+
+@Suite struct ThirdReviewTests {
+    @Test func treatsAnUnsampledTailAsMissingEvidence() {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .begin, at: 0.0)
+        builder.event("transition.open", .end, at: 0.4)
+        builder.addFrames(count: 13) { _ in [observed("title", x: 20), observed("divider", x: 0, width: 1)] }
+        let check = Check("title", .relativePosition(RelativePosition(
+            subject: "title", .minX, reference: "divider", .minX, expected: .value(20), tolerance: 1,
+            window: TimeWindow(from: .event("transition.open", .begin), to: .event("transition.open", .end))
+        )))
+        // Samples stop at 0.2 s in a window that ends at 0.4 s.
+        let result = Evaluator.evaluate(check, on: builder.build())
+        #expect(result.status == .inconclusive)
+        #expect(result.summary.contains("last"))
+    }
+
+    @Test func rejectsStaleGeometryForAFinalState() {
+        var builder = TraceBuilder()
+        builder.addFrames(count: 6) { _ in [observed("title", x: 400)] }
+        builder.event("state", .state, at: 1.0, input: ["selected": "Alex"])
+        let check = Check("final", .finalState(FinalState(at: .traceEnd, elements: [ElementExpectation(id: "title", visible: true)])))
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+    }
+
+    @Test func catchesAnIntervalThatRunsIntoTheSettledWindow() {
+        var builder = TraceBuilder()
+        builder.addFrames(count: 60) { _ in [] }
+        builder.event("transition.open", .end, at: 0.2, id: 1)
+        builder.event("relayout", .begin, at: 0.15, id: 2)
+        builder.event("relayout", .end, at: 0.4, id: 2)
+        let check = Check("quiet", .quiescence(Quiescence(
+            events: ["relayout"], window: TimeWindow(from: .event("transition.open", .end, offset: 0.05), to: .traceEnd)
+        )))
+        let result = Evaluator.evaluate(check, on: builder.build())
+        #expect(result.status == .fail)
+        #expect(result.findings.first?.actual.contains("ended at 0.4") == true)
+    }
+}

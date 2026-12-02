@@ -72,11 +72,23 @@ struct Context {
                 longest = (previous.time, current.time)
             }
         }
-        guard let longest else { return nil }
-        return .inconclusive(
-            "No samples for \(format((longest.end - longest.start) * 1000, digits: 1)) ms from \(format(longest.start)) s; the animation was not observed there (limit \(format(interiorLimit * 1000, digits: 1)) ms).",
-            window: window, frames: count
-        )
+        if let longest {
+            return .inconclusive(
+                "No samples for \(format((longest.end - longest.start) * 1000, digits: 1)) ms from \(format(longest.start)) s; the animation was not observed there (limit \(format(interiorLimit * 1000, digits: 1)) ms).",
+                window: window, frames: count
+            )
+        }
+        // The tail after the last sample in the window is unobserved too.
+        if let last = frames.last(where: { $0.time <= window.end }), last.time >= window.start {
+            let tail = window.end - last.time
+            if tail > interiorLimit {
+                return .inconclusive(
+                    "No samples for the last \(format(tail * 1000, digits: 1)) ms of the window; the end was not observed (limit \(format(interiorLimit * 1000, digits: 1)) ms).",
+                    window: window, frames: count
+                )
+            }
+        }
+        return nil
     }
 
     // MARK: Relative position
@@ -349,6 +361,13 @@ struct Context {
             guard let frame = cadenceFrames.last(where: { $0.time <= time }) else {
                 return .inconclusive("No frame at or before \(format(time)) s.", window: (time, time))
             }
+            let maximumAge = spec.maximumSampleAge ?? defaultMaximumSamplingGap
+            guard time - frame.time <= maximumAge else {
+                return .inconclusive(
+                    "The latest sample is \(format((time - frame.time) * 1000, digits: 1)) ms before \(format(time)) s; geometry at that time was not observed (limit \(format(maximumAge * 1000, digits: 1)) ms).",
+                    window: (time, time), frames: 1
+                )
+            }
             for expectation in spec.elements {
                 let observation = frame.observation(expectation.id)
                 if observation?.status == .notFound || observation == nil, expectation.visible != false {
@@ -457,6 +476,20 @@ struct Context {
         case let .success(value): window = value
         }
         var findings: [Finding] = []
+        // Intervals that began before the window and were still running in it.
+        for begin in trace.events where begin.kind == .begin && begin.time < window.start {
+            guard spec.events.contains(where: { $0.matches(begin.name) }) else { continue }
+            let end = trace.events.first {
+                $0.kind == .end && $0.name == begin.name && $0.time >= begin.time
+                    && (begin.intervalID == nil || $0.intervalID == begin.intervalID)
+            }
+            guard (end?.time ?? .infinity) > window.start else { continue }
+            findings.append(Finding(
+                time: window.start, elementID: begin.name, expected: "no \(begin.name) running after settling",
+                actual: end.map { "began at \(format(begin.time)) s, ended at \(format($0.time)) s" } ?? "began at \(format(begin.time)) s and never ended",
+                message: "\(begin.name) was still running when the window started."
+            ))
+        }
         for event in trace.events where event.time >= window.start && event.time <= window.end && event.kind != .state && event.kind != .end {
             guard spec.events.contains(where: { $0.matches(event.name) }) else { continue }
             findings.append(Finding(

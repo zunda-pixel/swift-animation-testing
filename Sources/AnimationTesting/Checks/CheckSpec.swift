@@ -434,6 +434,9 @@ public struct FinalState: Codable, Sendable, Equatable {
     public var elements: [ElementExpectation]
     /// The state must be unchanged for this long before `at`, so a late completion is caught.
     public var stableFor: Double
+    /// Oldest sample that can stand for the geometry at `at`; `nil` uses
+    /// ``defaultMaximumSamplingGap``.
+    public var maximumSampleAge: Double?
 
     public init(at: TimeAnchor, stateEvent: String = "state", state: [String: String] = [:], elements: [ElementExpectation] = [], stableFor: Double = 0) {
         self.at = at
