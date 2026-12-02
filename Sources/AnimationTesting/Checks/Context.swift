@@ -1204,10 +1204,12 @@ struct Context {
     // An unknown tail is reported after the intervals that were observed, so a confirmed
     // stall still fails.
     var unknownTail: Outcome?
-    if let last = frames.last, window.end - last.time > spec.maximumInterval {
+    if let last = frames.last {
+      // The interval after the last callback in the window started inside it, so it counts
+      // whenever it is too long, even if most of it falls after the window.
       if let next = all.first(where: { $0.time > window.end }) {
-        intervals.append((last, next))
-      } else {
+        if next.time - last.time > spec.maximumInterval { intervals.append((last, next)) }
+      } else if window.end - last.time > spec.maximumInterval {
         unknownTail = .inconclusive(
           "No display-link callback for the last \(format((window.end - last.time) * 1000, digits: 1)) ms of the window, and the trace ends before the next one.",
           window: window,

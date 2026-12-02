@@ -214,13 +214,19 @@ public enum InstrumentsImport {
         for (key, cell) in row where key != "start" && key != "duration" {
           input[key] = cell.display
         }
+        // Work that continues after the scenario counts only up to its end.
+        var duration = XCTraceTable.seconds(row["duration"])
+        if let full = duration, start + offset + full > traceEnd {
+          duration = traceEnd - (start + offset)
+          input["recordedDuration"] = "\(full)"
+        }
         imported.append(
           EventRecord(
             time: start + offset,
             name: "instruments.\(table.schema)",
             kind: .measure,
             input: input,
-            duration: XCTraceTable.seconds(row["duration"])
+            duration: duration
           )
         )
       }

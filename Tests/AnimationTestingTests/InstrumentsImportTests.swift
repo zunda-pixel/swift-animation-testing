@@ -346,3 +346,54 @@ import Testing
     #expect(merged.events.filter { $0.name == InstrumentsImport.marker }.count == 1)
   }
 }
+
+@Suite struct InstrumentsClippingTests {
+  @Test func clipsImportedWorkAtTheScenarioEnd() throws {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    let trace = builder.build()
+    let end = try #require(trace.frames.last?.time)
+    // A one-second hang that starts 1 ms before the trace ends (anchor at 1.0 s maps to 0.5 s).
+    let start = UInt64(((end - 0.001) + 0.5) * 1_000_000_000)
+    let xml = """
+      <trace-query-result><node><schema name="potential-hangs"><col><mnemonic>start</mnemonic></col>\
+      <col><mnemonic>duration</mnemonic></col></schema>\
+      <row><start-time fmt="s">\(start)</start-time><duration fmt="1 s">1000000000</duration></row>\
+      </node></trace-query-result>
+      """
+    let table = try XCTraceTable.parse(Data(xml.utf8))
+    let merged = try InstrumentsImport.merge(
+      into: trace,
+      signposts: [
+        XCTraceSignpost(
+          time: 1_000_000_000,
+          eventType: "Begin",
+          identifier: "1",
+          name: "transition.open",
+          subsystem: "s",
+          category: "c",
+          message: "",
+          process: "Example (42)"
+        )
+      ],
+      tables: [table],
+      anchor: "transition.open",
+      source: "x"
+    )
+    let hang = try #require(merged.events.first { $0.name == "instruments.potential-hangs" })
+    #expect(abs((hang.duration ?? 0) - 0.001) < 1e-6)
+    #expect(hang.input["recordedDuration"] == "1.0")
+    let budget = Check(
+      "hangs",
+      .eventBudget(
+        EventBudget(
+          name: "instruments.potential-hangs",
+          window: .wholeTrace,
+          maximumTotalDuration: 0.01
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(budget, on: merged).status == .pass)
+  }
+}

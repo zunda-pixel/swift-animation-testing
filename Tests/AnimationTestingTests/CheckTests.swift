@@ -1377,3 +1377,25 @@ private func openTrace(
     #expect(result.windowEnd == 0.2)
   }
 }
+
+@Suite struct TwentyThirdReviewTests {
+  @Test func flagsALongIntervalThatStartsBeforeTheWindowEnd() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 50, interval: 0.02) { _ in [] }
+    // The last callback in the window is at 0.98 s; the next comes at 1.2 s.
+    builder.addFrames(from: 1.2, count: 5, interval: 0.02) { _ in [] }
+    let check = Check(
+      "gaps",
+      .callbackGaps(
+        CallbackGaps(
+          window: TimeWindow(
+            from: .traceStart,
+            to: TimeAnchor(reference: .traceStart, offset: 1.0)
+          ),
+          maximumInterval: 0.05
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+  }
+}
