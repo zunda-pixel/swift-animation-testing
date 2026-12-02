@@ -1363,3 +1363,17 @@ private func openTrace(
     #expect((counterclockwise?.y ?? 0) > 2700)
   }
 }
+
+@Suite struct TwentySecondReviewTests {
+  @Test func endsTheTraceAfterItsLastMeasurement() {
+    var builder = TraceBuilder()
+    builder.event("work", .measure, at: 0.1, duration: 0.1)
+    let check = Check(
+      "budget",
+      .eventBudget(EventBudget(name: "work", window: .wholeTrace, maximumTotalDuration: 0))
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .fail)
+    #expect(result.windowEnd == 0.2)
+  }
+}

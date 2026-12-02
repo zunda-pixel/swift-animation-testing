@@ -4,8 +4,17 @@ internal import OrderedCollections
 struct Context {
   let trace: AnimationTrace
 
+  /// The last recorded moment: the last frame or event, or the end of a measurement that
+  /// was still running after them.
   var traceEnd: Double {
-    max(trace.frames.last?.time ?? 0, trace.events.last?.time ?? 0)
+    let measured = trace.events.lazy.compactMap { event in
+      event.kind == .measure ? event.duration.map { event.time + $0 } : nil
+    }
+    return max(
+      trace.frames.last?.time ?? 0,
+      trace.events.last?.time ?? 0,
+      measured.max() ?? 0
+    )
   }
 
   func resolve(_ anchor: TimeAnchor) -> Double? {
