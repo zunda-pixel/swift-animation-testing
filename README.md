@@ -249,8 +249,9 @@ indentation, one argument per line when a call or declaration wraps):
 swift format --in-place --recursive Package.swift Sources Tests Experiments
 ```
 
-CI runs `swift format lint -r -p -s .` and, on the `xcode-27` runner, `scripts/check-toolchain.sh` and
-`swift test` on every pull request (`.github/workflows/ci.yml`).
+CI runs `swift format lint -r -p -s .` on every pull request (`.github/workflows/ci.yml`). Tests are not
+run in CI yet: GitHub's `xcode-27` runner image has macOS 27.0.1 and Xcode up to 27.2, below the 27.3
+minimum. Run `scripts/check-toolchain.sh` and `swift test` locally.
 
 ```sh
 scripts/check-toolchain.sh
