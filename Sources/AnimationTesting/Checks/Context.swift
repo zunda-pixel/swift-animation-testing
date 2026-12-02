@@ -349,13 +349,12 @@ struct Context {
       height: trace.environment.windowSize.height
     )
     var findings: [Finding] = []
-    var notFound = 0
-    var total = 0
+    // Counted per element, so observations of other elements cannot hide one lost element.
+    var notFound: [String: Int] = [:]
     for frame in frames {
       for id in ids {
-        total += 1
         guard let observation = frame.observation(id), observation.status != .notFound else {
-          notFound += 1
+          notFound[id, default: 0] += 1
           continue
         }
         func fail(_ actual: String, _ message: String, expected: String = "visible") {
@@ -390,7 +389,7 @@ struct Context {
         guard let container = spec.container, let rect = observation.frame else { continue }
         let containerRect = container == "window" ? bounds : frame.observation(container)?.frame
         guard let containerRect else {
-          notFound += 1
+          notFound[id, default: 0] += 1
           continue
         }
         let t = spec.tolerance
@@ -408,10 +407,12 @@ struct Context {
         }
       }
     }
-    let notFoundFraction = Double(notFound) / Double(max(total, 1))
-    if findings.isEmpty, notFoundFraction > spec.maximumNotFoundFraction {
+    let worst = notFound.max { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }
+    if findings.isEmpty, let worst,
+      Double(worst.value) / Double(max(frames.count, 1)) > spec.maximumNotFoundFraction
+    {
       return .inconclusive(
-        "\(notFound) of \(total) observations could not resolve the element.",
+        "\(worst.key) could not be resolved in \(worst.value) of \(frames.count) frames.",
         window: window,
         frames: frames.count
       )
@@ -798,6 +799,13 @@ struct Context {
     switch resolve(spec.window) {
     case .failure(let outcome): return outcome
     case .success(let value): window = value
+    }
+    // A budget built in code bypasses decoding, which rejects negative limits.
+    if let problem = spec.invalidLimit {
+      return .inconclusive(
+        "\(problem.stringValue) must not be negative, so the budget cannot be judged.",
+        window: window
+      )
     }
     // When matching work ends: a measure after its duration, an interval at its end event.
     // `nil` means the end is unknown.

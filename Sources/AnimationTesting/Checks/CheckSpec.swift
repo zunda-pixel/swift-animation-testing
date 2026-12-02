@@ -541,6 +541,43 @@ public struct EventBudget: Codable, Sendable, Equatable {
     self.maximumDuplicates = maximumDuplicates
     self.minimumCount = minimumCount
   }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(
+      name: try container.decode(ElementSelector.self, forKey: .name),
+      window: try container.decode(TimeWindow.self, forKey: .window),
+      maximumCount: try container.decodeIfPresent(Int.self, forKey: .maximumCount),
+      maximumTotalDuration: try container.decodeIfPresent(
+        Double.self,
+        forKey: .maximumTotalDuration
+      ),
+      identityKeys: try container.decodeIfPresent([String].self, forKey: .identityKeys),
+      maximumDuplicates: try container.decodeIfPresent(Int.self, forKey: .maximumDuplicates),
+      minimumCount: try container.decode(Int.self, forKey: .minimumCount)
+    )
+    if let problem = invalidLimit {
+      throw DecodingError.dataCorruptedError(
+        forKey: problem,
+        in: container,
+        debugDescription: "\(problem.stringValue) must not be negative."
+      )
+    }
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case name, window, maximumCount, maximumTotalDuration, identityKeys, maximumDuplicates
+    case minimumCount
+  }
+
+  /// The first limit that is negative, which no amount of work can satisfy.
+  var invalidLimit: CodingKeys? {
+    if let maximumCount, maximumCount < 0 { return .maximumCount }
+    if let maximumTotalDuration, maximumTotalDuration < 0 { return .maximumTotalDuration }
+    if let maximumDuplicates, maximumDuplicates < 0 { return .maximumDuplicates }
+    if minimumCount < 0 { return .minimumCount }
+    return nil
+  }
 }
 
 /// Nothing named runs, and nothing tracked moves, inside the window.

@@ -1260,3 +1260,45 @@ private func openTrace(
     #expect(Evaluator.evaluate(check, on: builder.build()).status == .pass)
   }
 }
+
+@Suite struct TwentiethReviewTests {
+  @Test func judgesUnresolvedVisibilityPerElement() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 20) { time in
+      (0..<10).map { index in
+        index == 0 && time > 0
+          ? ElementObservation(id: "bubble.0", status: .notFound)
+          : observed("bubble.\(index)", x: 10, y: Double(index) * 40)
+      }
+    }
+    let check = Check(
+      "visible",
+      .visibility(Visibility(elements: "bubble.*", window: .wholeTrace))
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .inconclusive)
+    #expect(result.summary.contains("bubble.0"))
+  }
+
+  @Test func rejectsANegativeMaximumCountWhenDecoding() {
+    let json = #"""
+      {"name": "work", "window": {"start": {"reference": "traceStart", "offset": 0, "occurrence": 0},
+       "end": {"reference": "traceEnd", "offset": 0, "occurrence": 0}},
+       "maximumCount": -1, "minimumCount": 0}
+      """#
+    #expect(throws: DecodingError.self) {
+      try JSONDecoder().decode(EventBudget.self, from: Data(json.utf8))
+    }
+  }
+
+  @Test func reportsANegativeLimitBuiltInCodeWithoutTrapping() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 10) { _ in [] }
+    builder.event("work", .instant, at: 0.05)
+    let check = Check(
+      "budget",
+      .eventBudget(EventBudget(name: "work", window: .wholeTrace, maximumCount: -1))
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+  }
+}
