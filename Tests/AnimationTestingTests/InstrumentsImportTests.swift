@@ -162,3 +162,38 @@ import Testing
     #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
   }
 }
+
+@Suite struct InstrumentsAnchorTests {
+  @Test func alignsOnTheAnchorFromTheRequestedProcess() throws {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    let url = try #require(
+      Bundle.module.url(forResource: "hitches", withExtension: "xml", subdirectory: "Fixtures")
+    )
+    let table = try XCTraceTable.parse(Data(contentsOf: url))
+    func begin(_ time: UInt64, _ process: String) -> XCTraceSignpost {
+      XCTraceSignpost(
+        time: time,
+        eventType: "Begin",
+        identifier: "1",
+        name: "transition.open",
+        subsystem: "s",
+        category: "c",
+        message: "",
+        process: process
+      )
+    }
+    // Another process emits the same anchor earlier; only Example's anchor at 1.0 s counts.
+    let merged = try InstrumentsImport.merge(
+      into: builder.build(),
+      signposts: [begin(200_000_000, "Extension (7)"), begin(1_000_000_000, "Example (42)")],
+      tables: [table],
+      anchor: "transition.open",
+      process: "Example",
+      source: "x"
+    )
+    let hitch = merged.events.first { $0.name == "instruments.hitches" }
+    #expect(abs((hitch?.time ?? 0) - 0.7) < 1e-9)
+  }
+}

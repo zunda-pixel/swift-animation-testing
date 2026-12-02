@@ -521,9 +521,12 @@ struct Context {
       if spec.stableFor > 0 {
         // The state at the start of the stable period must have been recorded.
         guard let earliest = states.first, earliest.time <= time - spec.stableFor else {
-          return .inconclusive(
-            "No \(spec.stateEvent) snapshot at or before \(format(time - spec.stableFor)) s, the start of the \(format(spec.stableFor)) s stable period.",
-            window: (time, time)
+          return preservingFailures(
+            findings,
+            .inconclusive(
+              "No \(spec.stateEvent) snapshot at or before \(format(time - spec.stableFor)) s, the start of the \(format(spec.stableFor)) s stable period.",
+              window: (time, time)
+            )
           )
         }
         let changes = states.adjacentPairs().filter {
@@ -885,10 +888,13 @@ struct Context {
         }
       }
       if reference.isEmpty {
-        return .inconclusive(
-          "No element matching \(selector.pattern) was observed in the window.",
-          window: window,
-          frames: frames.count
+        return preservingFailures(
+          findings,
+          .inconclusive(
+            "No element matching \(selector.pattern) was observed in the window.",
+            window: window,
+            frames: frames.count
+          )
         )
       }
       if findings.isEmpty, let lostTracking {
@@ -942,15 +948,19 @@ struct Context {
     var longest = 0.0
     // The interval that crosses the window end counts too; without a later frame it is unknown.
     var intervals = Array(frames.adjacentPairs())
+    // An unknown tail is reported after the intervals that were observed, so a confirmed
+    // stall still fails.
+    var unknownTail: Outcome?
     if let last = frames.last, window.end - last.time > spec.maximumInterval {
-      guard let next = all.first(where: { $0.time > window.end }) else {
-        return .inconclusive(
+      if let next = all.first(where: { $0.time > window.end }) {
+        intervals.append((last, next))
+      } else {
+        unknownTail = .inconclusive(
           "No display-link callback for the last \(format((window.end - last.time) * 1000, digits: 1)) ms of the window, and the trace ends before the next one.",
           window: window,
           frames: frames.count
         )
       }
-      intervals.append((last, next))
     }
     for (previous, current) in intervals {
       let interval = current.time - previous.time
@@ -968,6 +978,7 @@ struct Context {
         )
       }
     }
+    if let unknownTail { return preservingFailures(findings, unknownTail) }
     let summary =
       findings.isEmpty
       ? "Longest display-link callback interval \(format(longest * 1000, digits: 1)) ms."

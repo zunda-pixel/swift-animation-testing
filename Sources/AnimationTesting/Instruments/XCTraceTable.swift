@@ -145,9 +145,11 @@ public enum InstrumentsImport {
     source: String
   ) throws -> AnimationTrace {
     let traceBegins = trace.events.filter { $0.name == anchor && $0.kind == .begin }
-    let recordedBegins = signposts.filter { $0.name == anchor && $0.eventType == "Begin" }.sorted {
-      $0.time < $1.time
+    // With a process filter, the anchor must come from that process too.
+    let recordedBegins = signposts.filter {
+      $0.name == anchor && $0.eventType == "Begin" && (process.map($0.process.hasPrefix) ?? true)
     }
+    .sorted { $0.time < $1.time }
     guard traceBegins.indices.contains(occurrence) else {
       throw InstrumentsImportError.anchorMissing("the trace has no \(anchor) begin #\(occurrence)")
     }

@@ -726,3 +726,48 @@ private func openTrace(
     #expect(durations == [20, 40])
   }
 }
+
+@Suite struct SeventhReviewTests {
+  @Test func keepsQuiescenceFailuresWhenNoElementResolves() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .end, at: 0.0)
+    builder.event("message.size", .measure, at: 0.1, input: ["id": "0"], duration: 0.001)
+    builder.addFrames(count: 30) { _ in [ElementObservation(id: "title", status: .notFound)] }
+    let check = Check(
+      "quiet",
+      .quiescence(
+        Quiescence(
+          events: ["message.*"],
+          stillElements: "title",
+          window: TimeWindow(from: .event("transition.open", .end), to: .traceEnd)
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+  }
+
+  @Test func keepsStateMismatchesWithoutStabilityEvidence() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 61) { _ in [] }
+    builder.event("state", .state, at: 0.9, input: ["selected": "Alex"])
+    let check = Check(
+      "final",
+      .finalState(FinalState(at: .traceEnd, state: ["selected": "none"], stableFor: 0.5))
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+  }
+
+  @Test func keepsAConfirmedStallWhenTheTailIsUnknown() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.0)
+    builder.event("transition.open", .end, at: 0.6)
+    builder.addFrames(count: 3) { _ in [] }
+    builder.addFrames(from: 0.25, count: 3) { _ in [] }
+    let window = TimeWindow(
+      from: .event("transition.open", .begin),
+      to: .event("transition.open", .end)
+    )
+    let check = Check("gaps", .callbackGaps(CallbackGaps(window: window, maximumInterval: 0.05)))
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+  }
+}
