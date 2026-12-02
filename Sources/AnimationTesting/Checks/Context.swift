@@ -10,10 +10,14 @@ struct Context {
     let measured = trace.events.lazy.compactMap { event in
       event.kind == .measure ? event.duration.map { event.time + $0 } : nil
     }
+    // A recorded callback gap proves the recording continued to its end, even when the
+    // run finished before that callback's sample was stored.
+    let gapEnds = trace.gaps.lazy.filter { $0.elementID == nil }.map(\.end)
     return max(
       trace.frames.last?.time ?? 0,
       trace.events.last?.time ?? 0,
-      measured.max() ?? 0
+      measured.max() ?? 0,
+      gapEnds.max() ?? 0
     )
   }
 
@@ -352,8 +356,20 @@ struct Context {
       leading: spec.maximumLeadingGap,
       frames: frames.count
     )
-    let ids = first.observations.filter { spec.elements.matches($0.id) && $0.isVisible }.map(\.id)
-      .sorted()
+    // Elements visible in the sample just before the window are targets too when that sample
+    // is close enough to stand for the window start, so one that vanishes at the start counts.
+    var targets = Set(
+      first.observations.filter { spec.elements.matches($0.id) && $0.isVisible }.map(\.id)
+    )
+    let leadingLimit = spec.maximumLeadingGap ?? defaultMaximumSamplingGap
+    if let preceding = cadenceFrames.last(where: { $0.time < window.start }),
+      window.start - preceding.time <= leadingLimit
+    {
+      targets.formUnion(
+        preceding.observations.filter { spec.elements.matches($0.id) && $0.isVisible }.map(\.id)
+      )
+    }
+    let ids = targets.sorted()
     guard !ids.isEmpty else {
       return .inconclusive(
         "No element matching \(spec.elements.pattern) was visible at the window start.",
@@ -1239,6 +1255,27 @@ struct Context {
           frames: inWindow
         )
       }
+    }
+    // Callback gaps the probe recorded but whose closing sample was never stored still
+    // prove a stall when they start in the window.
+    let sampled = intervals.map { ($0.0.time, $0.1.time) }
+    for gap in trace.gaps
+    where gap.elementID == nil && gap.start >= (frames.first?.time ?? window.start)
+      && gap.start <= window.end && gap.end - gap.start > spec.maximumInterval
+      && !sampled.contains(where: { abs($0.0 - gap.start) < 1e-6 && abs($0.1 - gap.end) < 1e-6 })
+    {
+      longest = max(longest, gap.end - gap.start)
+      findings.append(
+        Finding(
+          time: gap.start,
+          expected: "callback interval ≤ \(format(spec.maximumInterval * 1000, digits: 1)) ms",
+          actual: "\(format((gap.end - gap.start) * 1000, digits: 1)) ms",
+          message:
+            "The main thread did not service the display link for \(format((gap.end - gap.start) * 1000, digits: 1)) ms."
+        )
+      )
+      // The recorded gap answers what the missing tail left unknown.
+      if unknownTail != nil, gap.end >= window.end { unknownTail = nil }
     }
     for (previous, current) in intervals {
       let interval = current.time - previous.time

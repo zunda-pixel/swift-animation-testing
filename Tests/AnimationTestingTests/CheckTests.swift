@@ -1453,3 +1453,45 @@ private func openTrace(
     #expect(budget.maximumCount == 2)
   }
 }
+
+@Suite struct TwentyEighthReviewTests {
+  @Test func catchesAStallRecordedOnlyAsAGap() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 30) { _ in [] }
+    var trace = builder.build()
+    // The last callback recorded a 200 ms gap, but the run ended before its sample was stored.
+    let last = trace.frames.last?.time ?? 0
+    trace.gaps.append(
+      ObservationGap(start: last, end: last + 0.2, reason: "display-link callback gap of 200 ms")
+    )
+    let check = Check(
+      "gaps",
+      .callbackGaps(CallbackGaps(window: .wholeTrace, maximumInterval: 0.05))
+    )
+    #expect(Evaluator.evaluate(check, on: trace).status == .fail)
+  }
+
+  @Test func judgesAnElementVisibleJustBeforeTheWindow() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .end, at: 0.1)
+    builder.addFrames(count: 30) { time in
+      [
+        observed("title.a", x: 10),
+        time < 0.1
+          ? observed("title.b", x: 100) : ElementObservation(id: "title.b", status: .detached),
+      ]
+    }
+    let check = Check(
+      "visible",
+      .visibility(
+        Visibility(
+          elements: "title.*",
+          window: TimeWindow(from: .event("transition.open", .end), to: .traceEnd)
+        )
+      )
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .fail)
+    #expect(result.findings.contains { $0.elementID == "title.b" })
+  }
+}
