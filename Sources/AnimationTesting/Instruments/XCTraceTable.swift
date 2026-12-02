@@ -212,7 +212,7 @@ public enum InstrumentsImport {
     // A recorded callback gap proves the recording continued to its end.
     let gapEnds = trace.gaps.filter { $0.elementID == nil }.map(\.end)
     let traceEnd = max(
-      trace.frames.last?.time ?? 0,
+      trace.frames.map(\.time).max() ?? 0,
       recorded.map(\.time).max() ?? 0,
       measured.max() ?? 0,
       gapEnds.max() ?? 0

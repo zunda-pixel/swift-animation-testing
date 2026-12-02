@@ -13,9 +13,10 @@ struct Context {
     // A recorded callback gap proves the recording continued to its end, even when the
     // run finished before that callback's sample was stored.
     let gapEnds = trace.gaps.lazy.filter { $0.elementID == nil }.map(\.end)
+    // Frames and events are not guaranteed to be stored in time order.
     return max(
-      trace.frames.last?.time ?? 0,
-      trace.events.last?.time ?? 0,
+      trace.frames.map(\.time).max() ?? 0,
+      trace.events.map(\.time).max() ?? 0,
       measured.max() ?? 0,
       gapEnds.max() ?? 0
     )
@@ -261,13 +262,19 @@ struct Context {
     var steps = 0
     var worstRatio = 0.0
     var lowCoverage: [String] = []
+    // The sample just before the window, when recent enough to stand for its start, so a
+    // jump between it and the first window sample is judged too.
+    let leadingLimit = spec.maximumLeadingGap ?? defaultMaximumSamplingGap
+    let preceding = cadenceFrames.last { $0.time < window.start }
+      .flatMap { window.start - $0.time <= leadingLimit ? $0 : nil }
+    func sample(_ frame: FrameRecord, _ id: String) -> (FrameRecord, Double)? {
+      guard let observation = frame.observation(id), observation.status == .observed,
+        let rect = observation.frame
+      else { return nil }
+      return (frame, spec.edge.value(of: rect))
+    }
     for id in ids {
-      let samples = frames.compactMap { frame -> (FrameRecord, Double)? in
-        guard let observation = frame.observation(id), observation.status == .observed,
-          let rect = observation.frame
-        else { return nil }
-        return (frame, spec.edge.value(of: rect))
-      }
+      let samples = frames.compactMap { sample($0, id) }
       // Coverage runs from the element's first appearance, observed or unresolved, to the end
       // of the window, so unresolved frames before or after its samples count as lost tracking.
       if let first = frames.first(where: { frame in
@@ -278,7 +285,8 @@ struct Context {
           lowCoverage.append(id)
         }
       }
-      for (previous, current) in samples.adjacentPairs() {
+      let compared = (preceding.flatMap { sample($0, id) }.map { [$0] } ?? []) + samples
+      for (previous, current) in compared.adjacentPairs() {
         steps += 1
         let elapsed = current.0.time - previous.0.time
         let allowed = spec.allowance + spec.maximumSpeed * elapsed

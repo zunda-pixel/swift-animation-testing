@@ -1572,3 +1572,41 @@ private func openTrace(
     #expect(result.summary.contains("title.b"))
   }
 }
+
+@Suite struct ThirtyFirstReviewTests {
+  @Test func judgesAJumpFromTheSampleBeforeTheWindow() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .end, at: 0.1)
+    builder.addFrames(count: 30) { time in
+      [observed("bubble", x: 0, y: time < 0.1 ? 300 : 340)]
+    }
+    let check = Check(
+      "steady",
+      .continuity(
+        Continuity(
+          elements: "bubble",
+          edge: .minY,
+          maximumSpeed: 60,
+          allowance: 1,
+          window: TimeWindow(from: .event("transition.open", .end), to: .traceEnd)
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+  }
+
+  @Test func endsTheTraceAtTheLatestFrameEvenWhenStoredOutOfOrder() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 10) { _ in [] }
+    var trace = builder.build()
+    // An on-demand sample at 0.5 s stored before a cadence sample from 0.2 s.
+    let late = FrameRecord(index: 10, time: 0.5, targetTime: 0.5, observations: [], label: "next")
+    let early = FrameRecord(index: 11, time: 0.2, targetTime: 0.2, observations: [])
+    trace.frames.append(contentsOf: [late, early])
+    let check = Check(
+      "gaps",
+      .callbackGaps(CallbackGaps(window: .wholeTrace, maximumInterval: 0.05))
+    )
+    #expect(Evaluator.evaluate(check, on: trace).windowEnd == 0.5)
+  }
+}
