@@ -221,7 +221,14 @@ public enum InstrumentsImport {
         // Keep the app's rows when the table covers several processes.
         // A row without a process cell cannot be attributed to the app.
         if let process, row["process"]?.display.hasPrefix(process) != true { continue }
-        guard start + offset >= 0, start + offset <= traceEnd else {
+        let recordedDuration = XCTraceTable.seconds(row["duration"])
+        var time = start + offset
+        var duration = recordedDuration
+        // Rows that start after the scenario, or end before it, belong to other work.
+        // A row that starts earlier without a known duration stays at its own time, so
+        // checks see that it may have reached into the scenario.
+        let endsBeforeTrace = recordedDuration.map { time + $0 <= 0 } ?? false
+        guard time <= traceEnd, time >= 0 || !endsBeforeTrace else {
           outside += 1
           continue
         }
@@ -229,15 +236,19 @@ public enum InstrumentsImport {
         for (key, cell) in row where key != "start" && key != "duration" {
           input[key] = cell.display
         }
-        // Work that continues after the scenario counts only up to its end.
-        var duration = XCTraceTable.seconds(row["duration"])
-        if let full = duration, start + offset + full > traceEnd {
-          duration = traceEnd - (start + offset)
-          input["recordedDuration"] = "\(full)"
+        // Work that overlaps the scenario's start or end counts only inside it.
+        if time < 0, let full = recordedDuration {
+          duration = full + time
+          input["recordedStart"] = "\(time)"
+          time = 0
+        }
+        if let current = duration, time + current > traceEnd {
+          duration = traceEnd - time
+          input["recordedDuration"] = "\(recordedDuration ?? current)"
         }
         imported.append(
           EventRecord(
-            time: start + offset,
+            time: time,
             name: "instruments.\(table.schema)",
             kind: .measure,
             input: input,

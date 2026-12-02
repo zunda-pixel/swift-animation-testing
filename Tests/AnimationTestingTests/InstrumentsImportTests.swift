@@ -510,3 +510,65 @@ import Testing
     #expect(merged.events.contains { $0.name == InstrumentsImport.marker })
   }
 }
+
+@Suite struct InstrumentsStartClippingTests {
+  private let signposts = [
+    XCTraceSignpost(
+      time: 1_000_000_000,
+      eventType: "Begin",
+      identifier: "1",
+      name: "transition.open",
+      subsystem: "s",
+      category: "c",
+      message: "",
+      process: "Example (42)"
+    )
+  ]
+
+  /// The anchor at 1.0 s in Instruments maps to 0.5 s, so trace time 0 is 0.5 s there.
+  private func merge(start: Double, duration: Double?) throws -> AnimationTrace {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    let durationColumn = duration.map {
+      "<duration fmt=\"d\">\(UInt64($0 * 1_000_000_000))</duration>"
+    }
+    let xml = """
+      <trace-query-result><node><schema name="potential-hangs"><col><mnemonic>start</mnemonic></col>\
+      <col><mnemonic>duration</mnemonic></col></schema>\
+      <row><start-time fmt="s">\(UInt64((start + 0.5) * 1_000_000_000))</start-time>\
+      \(durationColumn ?? "<sentinel/>")</row></node></trace-query-result>
+      """
+    return try InstrumentsImport.merge(
+      into: builder.build(),
+      signposts: signposts,
+      tables: [try XCTraceTable.parse(Data(xml.utf8))],
+      anchor: "transition.open",
+      source: "x"
+    )
+  }
+
+  @Test func clipsWorkThatOverlapsTheTraceStart() throws {
+    let merged = try merge(start: -0.1, duration: 0.2)
+    let hang = try #require(merged.events.first { $0.name == "instruments.potential-hangs" })
+    #expect(hang.time == 0)
+    #expect(abs((hang.duration ?? 0) - 0.1) < 1e-6)
+    #expect(hang.input["recordedStart"] != nil)
+  }
+
+  @Test func dropsWorkThatEndsBeforeTheTrace() throws {
+    let merged = try merge(start: -0.3, duration: 0.2)
+    #expect(!merged.events.contains { $0.name == "instruments.potential-hangs" })
+  }
+
+  @Test func leavesEarlierWorkWithoutADurationUnjudged() throws {
+    let merged = try merge(start: -0.1, duration: nil)
+    let check = Check(
+      "hangs",
+      .eventBudget(
+        EventBudget(name: "instruments.potential-hangs", window: .wholeTrace, maximumCount: 0)
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: merged).status == .inconclusive)
+  }
+}

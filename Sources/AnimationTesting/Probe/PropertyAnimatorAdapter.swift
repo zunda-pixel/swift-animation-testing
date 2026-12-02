@@ -57,8 +57,13 @@
     /// Hands the next animator started with `name` to `driver`.
     /// The claim lasts for the probe's current run, or for its next run when made between runs.
     public func claim(_ name: String, by driver: PropertyAnimatorDriver) {
-      driver.markClaimed()
       claims[name] = driver
+      // Release a claim that its run never used, so the hub does not keep the driver and
+      // its finished probe alive.
+      driver.markClaimed { [weak self, weak driver] in
+        guard let self, let driver, claims[name] === driver else { return }
+        claims[name] = nil
+      }
     }
   }
 
@@ -123,8 +128,11 @@
 
     var claimIsCurrent: Bool { claimedRun != nil && probe.currentRun == claimedRun }
 
-    func markClaimed() {
-      claimedRun = probe.runForNewWork
+    /// Ties the claim to the probe's current or next run; `expired` runs when that run ends.
+    func markClaimed(expired: @escaping @MainActor () -> Void) {
+      let run = probe.runForNewWork
+      claimedRun = run
+      probe.onEnd(ofRun: run, expired)
     }
 
     public init(

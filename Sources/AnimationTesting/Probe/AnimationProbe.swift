@@ -73,6 +73,15 @@
     /// The run that work set up now belongs to: the current run, or the next one between runs.
     var runForNewWork: Int { isRunning ? runNumber : runNumber + 1 }
 
+    private var laterRunEndHandlers: [(run: Int, handler: @MainActor () -> Void)] = []
+
+    /// Runs `handler` once run number `run` has finished, immediately if it already has.
+    /// Unlike ``onRunEnd(_:)``, it can wait for a run that has not started yet.
+    func onEnd(ofRun run: Int, _ handler: @escaping @MainActor () -> Void) {
+      guard run >= runForNewWork else { return handler() }
+      laterRunEndHandlers.append((run, handler))
+    }
+
     /// Runs `handler` once when the current run finishes, so pending work can stop.
     func onRunEnd(_ handler: @escaping @MainActor () -> Void) {
       guard isRunning else { return handler() }
@@ -205,6 +214,9 @@
       let handlers = endHandlers
       endHandlers = []
       for handler in handlers { handler() }
+      let due = laterRunEndHandlers.filter { $0.run <= runNumber }
+      laterRunEndHandlers.removeAll { $0.run <= runNumber }
+      for entry in due { entry.handler() }
       let sorted = costs.sorted()
       let ids = single.map(\.id) + groups.map { $0.prefix + "*" }
       return AnimationTrace(
