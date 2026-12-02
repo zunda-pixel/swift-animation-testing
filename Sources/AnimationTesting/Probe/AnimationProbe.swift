@@ -204,6 +204,7 @@
     }
 
     public func finish(completion: Completion) -> AnimationTrace {
+      let finishTime = now
       link?.invalidate()
       link = nil
       if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
@@ -247,7 +248,8 @@
         events: events.sorted { $0.time < $1.time },
         gaps: gaps,
         syncMarkers: markers,
-        completion: completion
+        completion: completion,
+        finishTime: finishTime
       )
     }
 

@@ -1675,3 +1675,24 @@ private func openTrace(
     #expect(times == times.sorted())
   }
 }
+
+@Suite struct ThirtyFourthReviewTests {
+  @Test func endsTheTraceAtTheFinishTime() throws {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 10) { _ in [] }
+    var trace = builder.build()
+    trace.finishTime = 0.6
+    let check = Check(
+      "gaps",
+      .callbackGaps(CallbackGaps(window: .wholeTrace, maximumInterval: 0.05))
+    )
+    let result = Evaluator.evaluate(check, on: trace)
+    #expect(result.windowEnd == 0.6)
+    #expect(result.status == .inconclusive)
+    // The finish time survives encoding, and older traces without it still decode.
+    let decoded = try AnimationTrace.decode(trace.encoded())
+    #expect(decoded.finishTime == 0.6)
+    trace.finishTime = nil
+    #expect(try AnimationTrace.decode(trace.encoded()).finishTime == nil)
+  }
+}

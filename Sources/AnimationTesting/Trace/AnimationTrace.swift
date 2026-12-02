@@ -24,6 +24,9 @@ public struct AnimationTrace: Codable, Sendable, Equatable {
   public var videoSync: VideoSyncRecord?
   public var completion: Completion
   public var artifacts: [Artifact]
+  /// Probe time when the run finished. The recording reached at least this far even when the
+  /// last callbacks before it were not stored. `nil` in traces written before it was recorded.
+  public var finishTime: Double?
 
   public init(
     formatVersion: Int = AnimationTrace.currentFormatVersion,
@@ -38,7 +41,8 @@ public struct AnimationTrace: Codable, Sendable, Equatable {
     syncMarkers: [SyncMarker] = [],
     videoSync: VideoSyncRecord? = nil,
     completion: Completion,
-    artifacts: [Artifact] = []
+    artifacts: [Artifact] = [],
+    finishTime: Double? = nil
   ) {
     self.formatVersion = formatVersion
     self.scenario = scenario
@@ -53,6 +57,7 @@ public struct AnimationTrace: Codable, Sendable, Equatable {
     self.videoSync = videoSync
     self.completion = completion
     self.artifacts = artifacts
+    self.finishTime = finishTime
   }
 }
 
@@ -459,7 +464,7 @@ extension AnimationTrace {
   }
 
   /// The last moment the recording is known to have reached: the latest frame, event, end of
-  /// a measurement, end of a display-link gap or sync-marker change. Frames and events are
+  /// a measurement, end of a display-link gap, sync-marker change or the finish time. Frames and events are
   /// not guaranteed to be stored in time order. Without `includingImported`, rows and
   /// markers from Instruments imports are left out.
   func recordingEnd(includingImported: Bool) -> Double {
@@ -474,7 +479,8 @@ extension AnimationTrace {
       events.map(\.time).max() ?? 0,
       measured.max() ?? 0,
       gapEnds.max() ?? 0,
-      markerTimes.max() ?? 0
+      markerTimes.max() ?? 0,
+      finishTime ?? 0
     )
   }
 
