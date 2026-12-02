@@ -142,12 +142,18 @@ struct Context {
       return (frame, spec.subjectEdge.value(of: a) - spec.referenceEdge.value(of: b))
     }
     let coverage = Double(pairs.count) / Double(frames.count)
-    guard coverage >= spec.minimumCoverage, let first = pairs.first, let last = pairs.last else {
-      return .inconclusive(
+    let lowCoverage: Outcome? =
+      coverage < spec.minimumCoverage
+      ? .inconclusive(
         "Both elements were observed in \(pairs.count) of \(frames.count) frames (\(format(coverage * 100, digits: 1))%); \(format(spec.minimumCoverage * 100, digits: 1))% needed.",
         window: window,
         frames: frames.count
-      )
+      ) : nil
+    // The pairs that were observed are judged even when coverage is low; low coverage is
+    // reported afterwards, so a confirmed drift still fails.
+    guard let first = pairs.first, let last = pairs.last else {
+      return lowCoverage
+        ?? .inconclusive("Neither element pair was observed.", window: window, frames: frames.count)
     }
     let expected: Double
     switch spec.expected {
@@ -182,6 +188,7 @@ struct Context {
       ? "\(label) stayed within \(format(spec.tolerance, digits: 2)) pt of \(format(expected, digits: 2)) pt (worst \(format(worst, digits: 2)) pt over \(pairs.count) frames)."
       : "\(label) deviated by up to \(format(worst, digits: 2)) pt in \(findings.count) of \(pairs.count) frames."
     if let gap { return preservingFailures(findings, gap) }
+    if let lowCoverage { return preservingFailures(findings, lowCoverage) }
     return Outcome(
       status: findings.isEmpty ? .pass : .fail,
       summary: summary,
@@ -537,12 +544,20 @@ struct Context {
             window: (time, time)
           )
         )
-      } else if let last = cadenceFrames.last(where: { $0.time <= time }),
-        time - last.time > maximumAge
-      {
+      } else if let last = cadenceFrames.last(where: { $0.time <= time }) {
+        if time - last.time > maximumAge {
+          markUnknown(
+            .inconclusive(
+              "State was last sampled \(format((time - last.time) * 1000, digits: 1)) ms before \(format(time)) s.",
+              window: (time, time)
+            )
+          )
+        }
+      } else {
+        // Without any sample there is no evidence that state was observed up to this time.
         markUnknown(
           .inconclusive(
-            "State was last sampled \(format((time - last.time) * 1000, digits: 1)) ms before \(format(time)) s.",
+            "No sample at or before \(format(time)) s, so state was not observed.",
             window: (time, time)
           )
         )

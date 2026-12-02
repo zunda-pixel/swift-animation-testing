@@ -897,3 +897,43 @@ private func openTrace(
     #expect(result.findings.first?.elementID == "title")
   }
 }
+
+@Suite struct EleventhReviewTests {
+  @Test func keepsDriftFoundWithLowCoverage() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.0)
+    builder.event("transition.open", .end, at: 0.15)
+    builder.addFrames(count: 12) { time in
+      time < 0.03
+        ? [observed("title", x: 20), observed("divider", x: 0, width: 1)]
+        : [ElementObservation(id: "title", status: .notFound), observed("divider", x: 0, width: 1)]
+    }
+    let check = Check(
+      "title",
+      .relativePosition(
+        RelativePosition(
+          subject: "title",
+          .minX,
+          reference: "divider",
+          .minX,
+          expected: .value(0),
+          tolerance: 1,
+          window: TimeWindow(
+            from: .event("transition.open", .begin),
+            to: .event("transition.open", .end)
+          )
+        )
+      )
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .fail)
+    #expect(result.summary.contains("could not be judged"))
+  }
+
+  @Test func needsASampleForAFinalState() {
+    var builder = TraceBuilder()
+    builder.event("state", .state, at: 0.0, input: ["selected": "none"])
+    let check = Check("final", .finalState(FinalState(at: .traceEnd, state: ["selected": "none"])))
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+  }
+}

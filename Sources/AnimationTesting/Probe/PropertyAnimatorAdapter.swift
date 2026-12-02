@@ -137,6 +137,8 @@
           recordState("startAnimation")
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + after) { [self] in
+          // The animation may already have finished; continuing an inactive animator is an error.
+          guard animator.state == .active else { return }
           animator.pauseAnimation()
           recordState("pauseAnimation")
           animator.isReversed = true
