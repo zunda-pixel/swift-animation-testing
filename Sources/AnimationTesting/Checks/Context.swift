@@ -1217,7 +1217,33 @@ struct Context {
     // Include the frame before the window so a stall that starts at the window start is measured.
     let all = cadenceFrames
     guard let firstIndex = all.firstIndex(where: { $0.time >= window.start }) else {
-      return .inconclusive("No frames in the window.", window: window, frames: 0)
+      // Without a stored callback in the window, a recorded gap can still prove a stall:
+      // one that starts in the window, or crosses its start when the preceding interval counts.
+      let stalls = trace.gaps.filter { gap in
+        gap.elementID == nil && gap.end - gap.start > spec.maximumInterval
+          && gap.start <= window.end
+          && (gap.start >= window.start
+            || (spec.includesPrecedingInterval == true && gap.end > window.start))
+      }
+      guard !stalls.isEmpty else {
+        return .inconclusive("No frames in the window.", window: window, frames: 0)
+      }
+      return Outcome(
+        status: .fail,
+        summary:
+          "\(stalls.count) recorded callback gaps over \(format(spec.maximumInterval * 1000, digits: 1)) ms; no callback in the window was stored.",
+        window: window,
+        frames: 0,
+        findings: stalls.map { gap in
+          Finding(
+            time: gap.start,
+            expected: "callback interval ≤ \(format(spec.maximumInterval * 1000, digits: 1)) ms",
+            actual: "\(format((gap.end - gap.start) * 1000, digits: 1)) ms",
+            message:
+              "The main thread did not service the display link for \(format((gap.end - gap.start) * 1000, digits: 1)) ms."
+          )
+        }
+      )
     }
     let slice = all[
       (spec.includesPrecedingInterval == true ? max(0, firstIndex - 1) : firstIndex)...

@@ -900,3 +900,29 @@ extension IntervalDuration {
     minimum = try values.decodeIfPresent(Double.self, forKey: .minimum)
   }
 }
+
+extension EventSequence.Matcher {
+  enum CodingKeys: String, CodingKey {
+    case name, input
+  }
+
+  /// An omitted `input` matches any input, as with the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    name = try values.decode(String.self, forKey: .name)
+    input = try values.decode(.input, default: [:])
+  }
+}
+
+extension EventSequence {
+  enum CodingKeys: String, CodingKey {
+    case expected, window
+  }
+
+  /// An omitted `window` covers the whole trace, as with the initializer.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    expected = try values.decode([Matcher].self, forKey: .expected)
+    window = try values.decode(.window, default: .wholeTrace)
+  }
+}

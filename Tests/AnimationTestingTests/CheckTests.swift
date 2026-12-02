@@ -1495,3 +1495,35 @@ private func openTrace(
     #expect(result.findings.contains { $0.elementID == "title.b" })
   }
 }
+
+@Suite struct TwentyNinthReviewTests {
+  @Test func failsOnAGapCrossingTheWindowStartWithNoLaterFrame() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 30) { _ in [] }
+    var trace = builder.build()
+    let last = trace.frames.last?.time ?? 0
+    trace.gaps.append(ObservationGap(start: last, end: last + 0.3, reason: "gap"))
+    let check = Check(
+      "gaps",
+      .callbackGaps(
+        CallbackGaps(
+          window: TimeWindow(
+            from: TimeAnchor(reference: .traceStart, offset: last + 0.1),
+            to: .traceEnd
+          ),
+          maximumInterval: 0.05,
+          includesPrecedingInterval: true
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: trace).status == .fail)
+  }
+
+  @Test func decodesAnEventSequenceWithoutAWindow() throws {
+    let sequence = try JSONDecoder().decode(
+      EventSequence.self,
+      from: Data(#"{"expected": [{"name": "import.instruments"}]}"#.utf8)
+    )
+    #expect(sequence == EventSequence([.init("import.instruments")]))
+  }
+}

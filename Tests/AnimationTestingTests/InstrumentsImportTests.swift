@@ -572,3 +572,40 @@ import Testing
     #expect(Evaluator.evaluate(check, on: merged).status == .inconclusive)
   }
 }
+
+@Suite struct InstrumentsGapBoundaryTests {
+  @Test func keepsRowsInsideARecordedGapTail() throws {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    var trace = builder.build()
+    let last = try #require(trace.frames.last?.time)
+    trace.gaps.append(ObservationGap(start: last, end: last + 0.5, reason: "gap"))
+    let start = UInt64((last + 0.2 + 0.5) * 1_000_000_000)
+    let xml = """
+      <trace-query-result><node><schema name="hitches"><col><mnemonic>start</mnemonic></col>\
+      <col><mnemonic>duration</mnemonic></col></schema>\
+      <row><start-time fmt="s">\(start)</start-time><duration fmt="d">1000000</duration></row>\
+      </node></trace-query-result>
+      """
+    let merged = try InstrumentsImport.merge(
+      into: trace,
+      signposts: [
+        XCTraceSignpost(
+          time: 1_000_000_000,
+          eventType: "Begin",
+          identifier: "1",
+          name: "transition.open",
+          subsystem: "s",
+          category: "c",
+          message: "",
+          process: "Example (42)"
+        )
+      ],
+      tables: [try XCTraceTable.parse(Data(xml.utf8))],
+      anchor: "transition.open",
+      source: "x"
+    )
+    #expect(merged.events.contains { $0.name == "instruments.hitches" })
+  }
+}
