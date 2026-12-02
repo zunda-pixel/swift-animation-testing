@@ -451,9 +451,37 @@ public struct Artifact: Codable, Sendable, Equatable {
 }
 
 extension AnimationTrace {
-  /// Observations of one element across frames, in time order.
+  /// Observations of one element across frames, in time order. Frames are not always stored
+  /// in time order: an on-demand sample can precede an earlier cadence sample.
   public func track(_ id: String) -> [(frame: FrameRecord, observation: ElementObservation)] {
     frames.compactMap { frame in frame.observation(id).map { (frame, $0) } }
+      .sorted { $0.frame.time < $1.frame.time }
+  }
+
+  /// The last moment the recording is known to have reached: the latest frame, event, end of
+  /// a measurement, end of a display-link gap or sync-marker change. Frames and events are
+  /// not guaranteed to be stored in time order. Without `includingImported`, rows and
+  /// markers from Instruments imports are left out.
+  func recordingEnd(includingImported: Bool) -> Double {
+    let events = boundaryEvents(includingImported: includingImported)
+    let measured = events.compactMap { event in
+      event.kind == .measure ? event.duration.map { event.time + $0 } : nil
+    }
+    let gapEnds = gaps.filter { $0.elementID == nil }.map(\.end)
+    let markerTimes = syncMarkers.flatMap { [$0.shownTime] + ($0.hiddenTime.map { [$0] } ?? []) }
+    return max(
+      frames.map(\.time).max() ?? 0,
+      events.map(\.time).max() ?? 0,
+      measured.max() ?? 0,
+      gapEnds.max() ?? 0,
+      markerTimes.max() ?? 0
+    )
+  }
+
+  private func boundaryEvents(includingImported: Bool) -> [EventRecord] {
+    includingImported
+      ? events
+      : events.filter { !$0.name.hasPrefix("instruments.") && !InstrumentsImport.isMarker($0) }
   }
 
   /// Element IDs that appear in any frame, in order of first appearance.

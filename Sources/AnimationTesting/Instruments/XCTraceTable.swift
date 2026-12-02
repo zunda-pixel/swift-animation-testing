@@ -203,20 +203,8 @@ public enum InstrumentsImport {
     merged.artifacts.removeAll { $0.kind == "instruments" && $0.path == source }
     var imported: [EventRecord] = []
     // Rows outside the scenario would move the trace end and belong to other work.
-    // The recording's own end: its last frame or event, or the end of a measurement still
-    // running after them. Rows from earlier imports do not move it.
-    let recorded = trace.events.filter { !$0.name.hasPrefix("instruments.") && !isMarker($0) }
-    let measured = recorded.compactMap { event in
-      event.kind == .measure ? event.duration.map { event.time + $0 } : nil
-    }
-    // A recorded callback gap proves the recording continued to its end.
-    let gapEnds = trace.gaps.filter { $0.elementID == nil }.map(\.end)
-    let traceEnd = max(
-      trace.frames.map(\.time).max() ?? 0,
-      recorded.map(\.time).max() ?? 0,
-      measured.max() ?? 0,
-      gapEnds.max() ?? 0
-    )
+    // The recording's own end; rows from earlier imports do not move it.
+    let traceEnd = trace.recordingEnd(includingImported: false)
     var outside = 0
     for table in tables {
       for row in table.rows {

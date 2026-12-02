@@ -4,23 +4,8 @@ internal import OrderedCollections
 struct Context {
   let trace: AnimationTrace
 
-  /// The last recorded moment: the last frame or event, or the end of a measurement that
-  /// was still running after them.
-  var traceEnd: Double {
-    let measured = trace.events.lazy.compactMap { event in
-      event.kind == .measure ? event.duration.map { event.time + $0 } : nil
-    }
-    // A recorded callback gap proves the recording continued to its end, even when the
-    // run finished before that callback's sample was stored.
-    let gapEnds = trace.gaps.lazy.filter { $0.elementID == nil }.map(\.end)
-    // Frames and events are not guaranteed to be stored in time order.
-    return max(
-      trace.frames.map(\.time).max() ?? 0,
-      trace.events.map(\.time).max() ?? 0,
-      measured.max() ?? 0,
-      gapEnds.max() ?? 0
-    )
-  }
+  /// The last moment the recording is known to have reached.
+  var traceEnd: Double { trace.recordingEnd(includingImported: true) }
 
   func resolve(_ anchor: TimeAnchor) -> Double? {
     switch anchor.reference {

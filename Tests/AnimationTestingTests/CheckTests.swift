@@ -1632,3 +1632,46 @@ private func openTrace(
     #expect(result.findings.first?.actual == "absent, then observed")
   }
 }
+
+@Suite struct ThirtyThirdReviewTests {
+  @Test func endsTheTraceAtTheLastSyncMarkerChange() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 10) { _ in [] }
+    var trace = builder.build()
+    trace.syncMarkers = [
+      SyncMarker(
+        name: "end",
+        shownTime: 0.4,
+        hiddenTime: 0.55,
+        frame: Rect(x: 0, y: 0, width: 40, height: 40),
+        color: "FF00FF"
+      )
+    ]
+    let check = Check(
+      "gaps",
+      .callbackGaps(CallbackGaps(window: .wholeTrace, maximumInterval: 0.05))
+    )
+    let result = Evaluator.evaluate(check, on: trace)
+    #expect(result.windowEnd == 0.55)
+    // The last callback is at 0.15 s, so the rest of the recording is an unknown tail.
+    #expect(result.status == .inconclusive)
+  }
+
+  @Test func returnsATrackInTimeOrder() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 3) { _ in [observed("title", x: 0)] }
+    var trace = builder.build()
+    trace.frames.insert(
+      FrameRecord(
+        index: 3,
+        time: 0.5,
+        targetTime: 0.5,
+        observations: [observed("title", x: 1)],
+        label: "next"
+      ),
+      at: 1
+    )
+    let times = trace.track("title").map(\.frame.time)
+    #expect(times == times.sorted())
+  }
+}
