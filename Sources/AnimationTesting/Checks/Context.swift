@@ -362,6 +362,17 @@ struct Context {
                         message: "\(expectation.id) visibility did not settle as expected."
                     ))
                 }
+                if expectation.frame != nil, observation?.frame == nil {
+                    // An expected frame needs observed geometry; a detached element has none.
+                    guard observation?.status == .detached else {
+                        return .inconclusive("\(expectation.id) had no geometry at \(format(frame.time)) s.", window: (time, time), frames: 1)
+                    }
+                    findings.append(Finding(
+                        time: frame.time, frameIndex: frame.index, elementID: expectation.id,
+                        expected: describe(expectation.frame ?? Rect(x: 0, y: 0, width: 0, height: 0)), actual: "not in a window",
+                        message: "\(expectation.id) was not on screen to settle at the expected frame."
+                    ))
+                }
                 if let rect = expectation.frame, let actual = observation?.frame {
                     let t = expectation.tolerance
                     if abs(rect.x - actual.x) > t || abs(rect.y - actual.y) > t

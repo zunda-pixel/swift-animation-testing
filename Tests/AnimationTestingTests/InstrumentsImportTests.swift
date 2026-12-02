@@ -46,3 +46,33 @@ import Testing
         }
     }
 }
+
+@Suite struct InstrumentsBoundsTests {
+    @Test func dropsRowsOutsideTheScenarioAndKeepsTheTraceEnd() throws {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .begin, at: 0.5)
+        builder.addFrames(count: 60) { _ in [] }
+        let trace = builder.build()
+        let url = try #require(Bundle.module.url(forResource: "hitches", withExtension: "xml", subdirectory: "Fixtures"))
+        let table = try XCTraceTable.parse(Data(contentsOf: url))
+        // The anchor is at 1.0 s in Instruments: the hitch at 1.2 s maps inside the trace,
+        // the one at 3.0 s maps to 2.5 s, after the trace ends at about 1 s.
+        let signposts = [XCTraceSignpost(time: 1_000_000_000, eventType: "Begin", identifier: "1", name: "transition.open",
+                                         subsystem: "s", category: "c", message: "", process: "Example (42)")]
+        let merged = try InstrumentsImport.merge(into: trace, signposts: signposts, tables: [table], anchor: "transition.open", source: "x")
+        #expect(merged.events.filter { $0.name == "instruments.hitches" }.count == 1)
+        #expect(merged.events.first { $0.name == "instruments.imported" }?.input["rowsOutsideTrace"] == "1")
+        #expect((merged.events.map(\.time).max() ?? 0) <= (trace.frames.last?.time ?? 0) + 1e-9)
+    }
+}
+
+@Suite struct FinalFrameTests {
+    @Test func failsWhenAnExpectedFrameIsNotOnScreen() {
+        var builder = TraceBuilder()
+        builder.addFrames(count: 5) { _ in [ElementObservation(id: "title", status: .detached)] }
+        let check = Check("frame", .finalState(FinalState(at: .traceEnd, elements: [
+            ElementExpectation(id: "title", frame: Rect(x: 400, y: 38, width: 90, height: 21)),
+        ])))
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+    }
+}

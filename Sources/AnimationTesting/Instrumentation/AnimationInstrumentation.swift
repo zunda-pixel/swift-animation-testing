@@ -62,13 +62,15 @@ public final class AnimationInstrumentation {
     public func measure<Result>(
         _ name: StaticString, input: @autoclosure () -> [String: String] = [:], _ body: () throws -> Result
     ) rethrows -> Result {
+        // Capture the inputs that start the work, before the body can change them.
+        let inputs = isRecording ? input() : nil
         let state = signposter.beginInterval(name)
         let start = CACurrentMediaTime()
         defer {
             let duration = CACurrentMediaTime() - start
             signposter.endInterval(name, state)
-            if isRecording {
-                record(EventRecord(time: start - (sink?.clockOrigin ?? 0), name: String(describing: name), kind: .measure, input: input(), duration: duration))
+            if let inputs {
+                record(EventRecord(time: start - (sink?.clockOrigin ?? 0), name: String(describing: name), kind: .measure, input: inputs, duration: duration))
             }
         }
         return try body()

@@ -132,11 +132,18 @@ public enum InstrumentsImport {
         let offset = traceBegins[occurrence].time - Double(recordedBegins[occurrence].time) / 1_000_000_000
         var merged = trace
         var imported: [EventRecord] = []
+        // Rows outside the scenario would move the trace end and belong to other work.
+        let traceEnd = max(trace.frames.last?.time ?? 0, trace.events.last?.time ?? 0)
+        var outside = 0
         for table in tables {
             for row in table.rows {
                 guard let start = XCTraceTable.seconds(row["start"]) else { continue }
                 // Keep the app's rows when the table covers several processes.
                 if let process, let cell = row["process"], !cell.display.hasPrefix(process) { continue }
+                guard start + offset >= 0, start + offset <= traceEnd else {
+                    outside += 1
+                    continue
+                }
                 var input = ["schema": table.schema]
                 for (key, cell) in row where key != "start" && key != "duration" { input[key] = cell.display }
                 imported.append(EventRecord(
@@ -150,6 +157,7 @@ public enum InstrumentsImport {
             input: [
                 "source": source, "anchor": anchor, "offset": "\(offset)",
                 "tables": tables.map { "\($0.schema)=\($0.rows.count)" }.joined(separator: ","),
+                "rowsOutsideTrace": "\(outside)",
             ]
         ))
         merged.events = (merged.events + imported).sorted { $0.time < $1.time }
