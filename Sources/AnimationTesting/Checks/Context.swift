@@ -1115,6 +1115,11 @@ struct Context {
             .map(\.id)
         )
       }
+      // Group members are recorded only while present, so one missing from the first window
+      // sample and observed later appeared during the window.
+      let presentAtStart = Set(
+        (frames.first?.observations ?? []).filter { selector.matches($0.id) }.map(\.id)
+      )
       if let first = frames.first, lostTracking == nil,
         let gone = seenJustBefore.sorted().first(where: {
           first.observation($0)?.status != .observed
@@ -1163,7 +1168,10 @@ struct Context {
           guard let rect = observation.frame else { continue }
           guard let base = reference[observation.id] else {
             reference[observation.id] = rect
-            if detachedBeforeSeen.contains(observation.id), !reported.contains(observation.id) {
+            let appeared = !presentAtStart.contains(observation.id)
+            if detachedBeforeSeen.contains(observation.id) || appeared,
+              !reported.contains(observation.id)
+            {
               reported.insert(observation.id)
               findings.append(
                 Finding(
@@ -1171,7 +1179,8 @@ struct Context {
                   frameIndex: frame.index,
                   elementID: observation.id,
                   expected: "in the window throughout",
-                  actual: "detached, then attached",
+                  actual: detachedBeforeSeen.contains(observation.id)
+                    ? "detached, then attached" : "absent, then observed",
                   message: "\(observation.id) entered the window after the transition settled."
                 )
               )

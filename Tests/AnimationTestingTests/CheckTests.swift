@@ -1610,3 +1610,25 @@ private func openTrace(
     #expect(Evaluator.evaluate(check, on: trace).windowEnd == 0.5)
   }
 }
+
+@Suite struct ThirtySecondReviewTests {
+  @Test func failsQuiescenceWhenAGroupMemberAppearsAfterSettling() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .end, at: 0.0)
+    builder.addFrames(count: 30) { time in
+      [observed("message.0", x: 10)] + (time < 0.2 ? [] : [observed("message.1", x: 10, y: 60)])
+    }
+    let check = Check(
+      "still",
+      .quiescence(
+        Quiescence(
+          stillElements: "message.*",
+          window: TimeWindow(from: .event("transition.open", .end), to: .traceEnd)
+        )
+      )
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .fail)
+    #expect(result.findings.first?.actual == "absent, then observed")
+  }
+}
