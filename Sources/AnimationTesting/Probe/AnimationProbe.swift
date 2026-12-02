@@ -65,6 +65,16 @@
       []
     /// Increments on each start, so callbacks scheduled by an earlier run can be ignored.
     private var runNumber = 0
+    private var endHandlers: [@MainActor () -> Void] = []
+
+    /// The current run's number, or `nil` between runs.
+    var currentRun: Int? { isRunning ? runNumber : nil }
+
+    /// Runs `handler` once when the current run finishes, so pending work can stop.
+    func onRunEnd(_ handler: @escaping @MainActor () -> Void) {
+      guard isRunning else { return handler() }
+      endHandlers.append(handler)
+    }
     /// Markers on screen, removed when a new run starts so the recording shows its first edge.
     private var markerViews: [UIView] = []
 
@@ -118,6 +128,7 @@
       pending = nil
       lastLinkTime = nil
       nextCommitRequests = []
+      endHandlers = []
       scenario.steps = []
       isRunning = true
       self.window = window
@@ -186,6 +197,11 @@
       if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
       observer = nil
       isRunning = false
+      // Requests and handlers belong to this run; none may reach the next one.
+      nextCommitRequests = []
+      let handlers = endHandlers
+      endHandlers = []
+      for handler in handlers { handler() }
       let sorted = costs.sorted()
       let ids = single.map(\.id) + groups.map { $0.prefix + "*" }
       return AnimationTrace(

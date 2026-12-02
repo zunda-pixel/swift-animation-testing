@@ -93,6 +93,11 @@
     private var animator: UIViewPropertyAnimator?
     private var link: CADisplayLink?
     private var lastState: [String: String]?
+    /// The probe run that took the animator. Work that comes due after it ends does nothing.
+    private var run: Int?
+    private var scrubbing = false
+
+    private var inRun: Bool { run != nil && probe.currentRun == run }
 
     public init(
       name: String,
@@ -108,9 +113,20 @@
 
     func take(_ animator: UIViewPropertyAnimator) {
       self.animator = animator
+      run = probe.currentRun
+      // Without a running probe nothing is recorded or sampled, so the animation just plays.
+      guard run != nil else {
+        if animator.state == .inactive { animator.startAnimation() }
+        return
+      }
+      probe.onRunEnd { [self] in runEnded() }
       // The animator keeps its completion handlers until it finishes, so this
       // capture keeps the driver alive exactly as long as the animation.
       animator.addCompletion { [self] position in
+        guard inRun else {
+          stopPolling()
+          return
+        }
         instrumentation.event(
           "animator.completion",
           input: ["animator": name, "position": Self.describe(position)]
@@ -167,6 +183,7 @@
         if let scrubsLinearly { animator.scrubsLinearly = scrubsLinearly }
         animator.pauseAnimation()
         recordState("pauseAnimation")
+        scrubbing = true
         scrub(animator, fractions: fractions[...], hold: hold, finish: finish)
       case .reverse(let after, let resumeAfter):
         if animator.state == .inactive {
@@ -175,7 +192,7 @@
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + after) { [self] in
           // The animation may already have finished; continuing an inactive animator is an error.
-          guard animator.state == .active, animator.isInterruptible else { return }
+          guard inRun, animator.state == .active, animator.isInterruptible else { return }
           animator.pauseAnimation()
           recordState("pauseAnimation")
           animator.isReversed = true
@@ -189,7 +206,7 @@
           recordState("continueAnimation reversed")
           guard let resumeAfter else { return }
           DispatchQueue.main.asyncAfter(deadline: .now() + resumeAfter) { [self] in
-            guard animator.state == .active, animator.isInterruptible else { return }
+            guard inRun, animator.state == .active, animator.isInterruptible else { return }
             animator.pauseAnimation()
             animator.isReversed = false
             instrumentation.event(
@@ -211,20 +228,10 @@
       hold: TimeInterval,
       finish: Finish
     ) {
+      // A scrub whose run ended was already settled by `runEnded`.
+      guard scrubbing, inRun else { return }
       guard let fraction = fractions.first else {
-        switch finish {
-        case .continueAnimation:
-          animator.continueAnimation(
-            withTimingParameters: nil,
-            durationFactor: max(0, 1 - animator.fractionComplete)
-          )
-          recordState("continueAnimation")
-        case .finish(let position):
-          animator.stopAnimation(false)
-          recordState("stopAnimation")
-          animator.finishAnimation(at: position)
-          recordState("finishAnimation")
-        }
+        settle(animator, finish)
         return
       }
       animator.fractionComplete = fraction
@@ -256,12 +263,42 @@
       }
     }
 
+    /// Ends a scrub as its mode asks.
+    private func settle(_ animator: UIViewPropertyAnimator, _ finish: Finish) {
+      scrubbing = false
+      switch finish {
+      case .continueAnimation:
+        animator.continueAnimation(
+          withTimingParameters: nil,
+          durationFactor: max(0, 1 - animator.fractionComplete)
+        )
+        recordState("continueAnimation")
+      case .finish(let position):
+        animator.stopAnimation(false)
+        recordState("stopAnimation")
+        animator.finishAnimation(at: position)
+        recordState("finishAnimation")
+      }
+    }
+
+    /// When the run ends mid-scrub, the pending steps will not run; settle the animator so the
+    /// app is not left paused, without sampling or recording anything.
+    private func runEnded() {
+      stopPolling()
+      guard scrubbing, let animator, case .scrub(_, _, _, let finish) = mode else { return }
+      guard animator.state == .active else {
+        scrubbing = false
+        return
+      }
+      settle(animator, finish)
+    }
+
     fileprivate func poll() {
       recordState("frame")
     }
 
     private func recordState(_ reason: String) {
-      guard let animator else { return }
+      guard inRun, let animator else { return }
       let state = [
         "animator": name,
         "state": Self.describe(animator.state),
