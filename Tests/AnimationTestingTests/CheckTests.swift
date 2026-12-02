@@ -986,3 +986,101 @@ private func openTrace(
     #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
   }
 }
+
+@Suite struct ThirteenthReviewTests {
+  private let twoFrames = TimeWindow(from: .traceStart, to: .traceStart.offset(by: 1.0 / 60))
+
+  @Test func judgesAnExplicitOffsetBeforeTheFrameMinimum() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 2) { _ in
+      [observed("title", x: 40), observed("divider", x: 0, width: 1)]
+    }
+    builder.addFrames(from: 0.05, count: 10) { _ in [] }
+    let check = Check(
+      "title",
+      .relativePosition(
+        RelativePosition(
+          subject: "title",
+          .minX,
+          reference: "divider",
+          .minX,
+          expected: .value(20),
+          tolerance: 1,
+          window: twoFrames
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+  }
+
+  @Test func judgesOtherGeometryBeforeTheFrameMinimum() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 2) { time in
+      [
+        observed("message.0", x: 20, y: time > 0 ? 524 : 500, height: 44),
+        observed("message.1", x: 20, y: 480, height: 44, opacity: time > 0 ? 0.2 : 1),
+      ]
+    }
+    builder.addFrames(from: 0.05, count: 10) { _ in [] }
+    let jump = Check(
+      "jump",
+      .continuity(
+        Continuity(
+          elements: "message.0",
+          edge: .minY,
+          maximumSpeed: 60,
+          allowance: 1,
+          window: twoFrames
+        )
+      )
+    )
+    let visible = Check(
+      "visible",
+      .visibility(Visibility(elements: "message.1", window: twoFrames))
+    )
+    let overlap = Check("overlap", .noOverlap(NoOverlap(elements: "message.*", window: twoFrames)))
+    let report = Evaluator.evaluate(
+      CheckSuite(id: "s", checks: [jump, visible, overlap]),
+      on: builder.build()
+    )
+    #expect(report.status(of: "jump") == .fail)
+    #expect(report.status(of: "visible") == .fail)
+    #expect(report.status(of: "overlap") == .fail)
+  }
+
+  @Test func treatsAMeasurementWithoutDurationAsUnknown() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 10) { _ in [] }
+    builder.event("instruments.hitches", .measure, at: 0.05)
+    let budget = EventBudget(
+      name: "instruments.hitches",
+      window: .wholeTrace,
+      maximumTotalDuration: 0.01
+    )
+    #expect(
+      Evaluator.evaluate(Check("budget", .eventBudget(budget)), on: builder.build()).status
+        == .inconclusive
+    )
+  }
+
+  @Test func doesNotCountThePrecedingCallbackAsEvidence() {
+    var builder = TraceBuilder()
+    // Callbacks at 0.067 s and 0.083 s are in the window; the one at 0.05 s precedes it.
+    builder.event("transition.open", .begin, at: 0.06)
+    builder.event("transition.open", .end, at: 0.09)
+    builder.addFrames(count: 7) { _ in [] }
+    let window = TimeWindow(
+      from: .event("transition.open", .begin),
+      to: .event("transition.open", .end)
+    )
+    let check = Check(
+      "gaps",
+      .callbackGaps(
+        CallbackGaps(window: window, maximumInterval: 0.05, includesPrecedingInterval: true)
+      )
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .inconclusive)
+    #expect(result.framesInWindow == 2)
+  }
+}

@@ -118,13 +118,14 @@ struct Context {
     case .success(let value): window = value
     }
     let frames = frames(in: window)
-    guard frames.count >= spec.minimumFrames else {
-      return .inconclusive(
+    // Too few frames is reported only when the frames that exist show no violation.
+    let tooFew: Outcome? =
+      frames.count < spec.minimumFrames
+      ? .inconclusive(
         "Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.",
         window: window,
         frames: frames.count
-      )
-    }
+      ) : nil
     // An unsampled interval is reported after the samples are judged, so confirmed
     // violations in the sampled frames still fail.
     let gap = unobserved(
@@ -188,6 +189,7 @@ struct Context {
       ? "\(label) stayed within \(format(spec.tolerance, digits: 2)) pt of \(format(expected, digits: 2)) pt (worst \(format(worst, digits: 2)) pt over \(pairs.count) frames)."
       : "\(label) deviated by up to \(format(worst, digits: 2)) pt in \(findings.count) of \(pairs.count) frames."
     if let gap { return preservingFailures(findings, gap) }
+    if let tooFew { return preservingFailures(findings, tooFew) }
     if let lowCoverage { return preservingFailures(findings, lowCoverage) }
     return Outcome(
       status: findings.isEmpty ? .pass : .fail,
@@ -207,13 +209,14 @@ struct Context {
     case .success(let value): window = value
     }
     let frames = frames(in: window)
-    guard frames.count >= spec.minimumFrames else {
-      return .inconclusive(
+    // Too few frames is reported only when the frames that exist show no violation.
+    let tooFew: Outcome? =
+      frames.count < spec.minimumFrames
+      ? .inconclusive(
         "Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.",
         window: window,
         frames: frames.count
-      )
-    }
+      ) : nil
     // An unsampled interval is reported after the samples are judged, so confirmed
     // violations in the sampled frames still fail.
     let gap = unobserved(
@@ -289,6 +292,7 @@ struct Context {
       ? "\(ids.count) elements moved within the allowed speed over \(steps) steps (worst \(format(worstRatio * 100, digits: 1))% of the limit)."
       : "\(findings.count) jumps across \(Set(findings.compactMap(\.elementID)).count) elements."
     if let gap { return preservingFailures(findings, gap) }
+    if let tooFew { return preservingFailures(findings, tooFew) }
     return Outcome(
       status: findings.isEmpty ? .pass : .fail,
       summary: summary,
@@ -307,12 +311,16 @@ struct Context {
     case .success(let value): window = value
     }
     let frames = frames(in: window)
-    guard frames.count >= spec.minimumFrames, let first = frames.first else {
-      return .inconclusive(
+    // Too few frames is reported only when the frames that exist show no violation.
+    let tooFew: Outcome? =
+      frames.count < spec.minimumFrames
+      ? .inconclusive(
         "Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.",
         window: window,
         frames: frames.count
-      )
+      ) : nil
+    guard let first = frames.first else {
+      return tooFew ?? .inconclusive("No frames in the window.", window: window, frames: 0)
     }
     // An unsampled interval is reported after the samples are judged, so confirmed
     // violations in the sampled frames still fail.
@@ -410,6 +418,7 @@ struct Context {
       ? "\(ids.count) elements stayed visible\(spec.container.map { " inside \($0)" } ?? "") for \(frames.count) frames."
       : "\(findings.count) observations of \(Set(findings.compactMap(\.elementID)).count) elements were not visible\(spec.container.map { " inside \($0)" } ?? "")."
     if let gap { return preservingFailures(findings, gap) }
+    if let tooFew { return preservingFailures(findings, tooFew) }
     return Outcome(
       status: findings.isEmpty ? .pass : .fail,
       summary: summary,
@@ -428,13 +437,14 @@ struct Context {
     case .success(let value): window = value
     }
     let frames = frames(in: window)
-    guard frames.count >= spec.minimumFrames else {
-      return .inconclusive(
+    // Too few frames is reported only when the frames that exist show no violation.
+    let tooFew: Outcome? =
+      frames.count < spec.minimumFrames
+      ? .inconclusive(
         "Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.",
         window: window,
         frames: frames.count
-      )
-    }
+      ) : nil
     // An unsampled interval is reported after the samples are judged, so confirmed
     // violations in the sampled frames still fail.
     let gap = unobserved(
@@ -501,6 +511,7 @@ struct Context {
       ? "No overlap in \(compared) pairwise comparisons."
       : "\(findings.count) overlapping pairs."
     if let gap { return preservingFailures(findings, gap) }
+    if let tooFew { return preservingFailures(findings, tooFew) }
     return Outcome(
       status: findings.isEmpty ? .pass : .fail,
       summary: summary,
@@ -760,6 +771,14 @@ struct Context {
     for event in events {
       if let duration = event.duration {
         total += duration
+      } else if event.kind == .measure {
+        // A measurement without a duration, such as an imported row with no duration cell.
+        if spec.maximumTotalDuration != nil, unknownDuration == nil {
+          unknownDuration = .inconclusive(
+            "\(event.name) at \(format(event.time)) s has no duration, so the total is unknown.",
+            window: window
+          )
+        }
       } else if event.kind == .begin {
         let end = trace.events.first {
           $0.kind == .end && $0.name == event.name && $0.time >= event.time
@@ -902,17 +921,16 @@ struct Context {
     }
     var frameCount: Int?
     var gap: Outcome?
+    var tooFew: Outcome?
     if let selector = spec.stillElements {
       let frames = frames(in: window)
       frameCount = frames.count
-      guard frames.count >= spec.minimumFrames else {
-        return preservingFailures(
-          findings,
-          .inconclusive(
-            "Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.",
-            window: window,
-            frames: frames.count
-          )
+      // Too few frames is reported only when nothing failed.
+      if frames.count < spec.minimumFrames {
+        tooFew = .inconclusive(
+          "Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.",
+          window: window,
+          frames: frames.count
         )
       }
       // Judge the samples first; an unsampled interval is reported afterwards.
@@ -994,6 +1012,7 @@ struct Context {
       }
     }
     if let gap { return preservingFailures(findings, gap) }
+    if let tooFew { return preservingFailures(findings, tooFew) }
     let summary =
       findings.isEmpty
       ? "Nothing ran or moved after \(format(window.start)) s."
@@ -1026,14 +1045,16 @@ struct Context {
       $0.time <= window.end
     }
     let frames = Array(slice)
+    // The preceding callback only bounds the first interval; evidence counts callbacks in the window.
+    let inWindow = frames.filter { $0.time >= window.start }.count
     // A long interval between two callbacks already proves a stall; too few frames is
     // reported only when nothing failed.
     let tooFewFrames: Outcome? =
-      frames.count < spec.minimumFrames
+      inWindow < spec.minimumFrames
       ? .inconclusive(
-        "Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.",
+        "Only \(inWindow) frames in the window; \(spec.minimumFrames) needed.",
         window: window,
-        frames: frames.count
+        frames: inWindow
       ) : nil
     var findings: [Finding] = []
     var longest = 0.0
@@ -1049,7 +1070,7 @@ struct Context {
         unknownTail = .inconclusive(
           "No display-link callback for the last \(format((window.end - last.time) * 1000, digits: 1)) ms of the window, and the trace ends before the next one.",
           window: window,
-          frames: frames.count
+          frames: inWindow
         )
       }
     }
@@ -1079,7 +1100,7 @@ struct Context {
       status: findings.isEmpty ? .pass : .fail,
       summary: summary,
       window: window,
-      frames: frames.count,
+      frames: inWindow,
       findings: findings
     )
   }
