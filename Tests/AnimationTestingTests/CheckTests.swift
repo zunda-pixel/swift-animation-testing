@@ -1399,3 +1399,22 @@ private func openTrace(
     #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
   }
 }
+
+@Suite struct TwentyFourthReviewTests {
+  @Test func countsAnOpenIntervalThatBeganBeforeTheWindow() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 60) { _ in [] }
+    builder.event("work", .begin, at: 0.1)
+    let check = Check(
+      "count",
+      .eventBudget(
+        EventBudget(
+          name: "work",
+          window: TimeWindow(from: TimeAnchor(reference: .traceStart, offset: 0.3), to: .traceEnd),
+          maximumCount: 0
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+  }
+}

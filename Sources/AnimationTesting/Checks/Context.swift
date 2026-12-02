@@ -853,7 +853,10 @@ struct Context {
       let finish = end(of: event)
       if event.time < window.start {
         guard let finish else {
-          // Work that began earlier with an unknown end may overlap the window.
+          // An interval that began earlier and never ended is running throughout the
+          // window, so it counts; only its duration is unknown. A measurement without a
+          // duration may or may not reach the window.
+          if event.kind == .begin { events.append(event) }
           markUnknown(event)
           continue
         }
