@@ -1140,3 +1140,59 @@ private func openTrace(
     #expect(report.exitCode == 0)
   }
 }
+
+@Suite struct EighteenthReviewTests {
+  private let open = TimeWindow(
+    from: .event("transition.open", .begin),
+    to: .event("transition.open", .end)
+  )
+
+  @Test func countsWorkThatStartedBeforeABudgetWindow() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 40) { _ in [] }
+    builder.event("transition.open", .begin, at: 0.2)
+    builder.event("transition.open", .end, at: 0.5)
+    // A 100 ms hitch that starts 1 ms before the open.
+    builder.event("instruments.hitches", .measure, at: 0.199, duration: 0.1)
+    let budget = EventBudget(name: "instruments.hitches", window: open, maximumTotalDuration: 0.05)
+    let result = Evaluator.evaluate(Check("hitches", .eventBudget(budget)), on: builder.build())
+    #expect(result.status == .fail)
+  }
+
+  @Test func treatsUnresolvedElementsBeforeTheyAreSeenAsLostTracking() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 20) { time in
+      time < 0.1
+        ? [
+          ElementObservation(id: "message.0", status: .notFound),
+          ElementObservation(id: "message.1", status: .notFound),
+        ]
+        : [
+          observed("message.0", x: 20, y: 500, height: 44),
+          observed("message.1", x: 20, y: 440, height: 44),
+        ]
+    }
+    let overlap = Check(
+      "overlap",
+      .noOverlap(NoOverlap(elements: "message.*", window: .wholeTrace))
+    )
+    let jump = Check(
+      "jump",
+      .continuity(
+        Continuity(
+          elements: "message.*",
+          edge: .minY,
+          maximumSpeed: 60,
+          allowance: 1,
+          window: .wholeTrace
+        )
+      )
+    )
+    let report = Evaluator.evaluate(
+      CheckSuite(id: "s", checks: [overlap, jump]),
+      on: builder.build()
+    )
+    #expect(report.status(of: "overlap") == .inconclusive)
+    #expect(report.status(of: "jump") == .inconclusive)
+  }
+}

@@ -245,10 +245,12 @@ struct Context {
         else { return nil }
         return (frame, spec.edge.value(of: rect))
       }
-      // Coverage runs from the element's first observation to the end of the window, so an
-      // element that stops resolving partway through counts as lost tracking.
-      if let first = samples.first {
-        let span = frames.filter { $0.time >= first.0.time }.count
+      // Coverage runs from the element's first appearance, observed or unresolved, to the end
+      // of the window, so unresolved frames before or after its samples count as lost tracking.
+      if let first = frames.first(where: { frame in
+        frame.observation(id).map { $0.status == .observed || $0.status == .notFound } ?? false
+      }) {
+        let span = frames.filter { $0.time >= first.time }.count
         if Double(samples.count) / Double(max(span, 1)) < spec.minimumCoverage {
           lowCoverage.append(id)
         }
@@ -463,6 +465,15 @@ struct Context {
       for id in seen.sorted() where lostTracking == nil {
         let status = frame.observation(id)?.status
         if status == nil || status == .notFound { lostTracking = (id, frame.time) }
+      }
+      // A matching element that cannot be resolved, even before it was first seen, leaves
+      // overlaps with it unobserved.
+      if lostTracking == nil,
+        let unresolved = frame.observations.first(where: {
+          spec.elements.matches($0.id) && $0.status == .notFound
+        })
+      {
+        lostTracking = (unresolved.id, frame.time)
       }
       seen.formUnion(
         frame.observations.filter { spec.elements.matches($0.id) && $0.status == .observed }.map(
@@ -750,10 +761,56 @@ struct Context {
     case .failure(let outcome): return outcome
     case .success(let value): window = value
     }
-    let events = trace.events.filter {
+    // When matching work ends: a measure after its duration, an interval at its end event.
+    // `nil` means the end is unknown.
+    func end(of event: EventRecord) -> Double? {
+      switch event.kind {
+      case .measure: return event.duration.map { event.time + $0 }
+      case .begin:
+        return trace.events.first {
+          $0.kind == .end && $0.name == event.name && $0.time >= event.time
+            && (event.intervalID == nil || $0.intervalID == event.intervalID)
+        }?.time
+      default: return event.time
+      }
+    }
+    let matching = trace.events.filter {
       spec.name.matches($0.name)
         && ($0.kind == .measure || $0.kind == .instant || $0.kind == .begin)
-        && $0.time >= window.start && $0.time <= window.end
+    }
+    var findings: [Finding] = []
+    // An unknown end leaves the total unknown; it is reported after the count and duplicate
+    // limits, which do not depend on it.
+    var unknownDuration: Outcome?
+    func markUnknown(_ event: EventRecord) {
+      guard spec.maximumTotalDuration != nil, unknownDuration == nil else { return }
+      unknownDuration = .inconclusive(
+        event.kind == .begin
+          ? "\(event.name) began at \(format(event.time)) s and never ended, so its duration is unknown."
+          : "\(event.name) at \(format(event.time)) s has no duration, so the total is unknown.",
+        window: window
+      )
+    }
+    // Work in the window includes work that started earlier and was still running in it.
+    var events: [EventRecord] = []
+    var total = 0.0
+    for event in matching where event.time <= window.end {
+      let finish = end(of: event)
+      if event.time < window.start {
+        guard let finish else {
+          // Work that began earlier with an unknown end may overlap the window.
+          markUnknown(event)
+          continue
+        }
+        guard finish > window.start else { continue }
+      }
+      events.append(event)
+      guard let finish else {
+        markUnknown(event)
+        continue
+      }
+      // Only the part of the work inside the window counts toward its total.
+      total += max(0, min(finish, window.end) - max(event.time, window.start))
     }
     // Too few events may mean the instrumentation did not run; that is reported after the
     // limits, which the recorded events can already break.
@@ -763,40 +820,6 @@ struct Context {
         "Only \(events.count) \(spec.name.pattern) events; at least \(spec.minimumCount) expected, so the instrumentation may not have run.",
         window: window
       ) : nil
-    var findings: [Finding] = []
-    // Measured work carries its duration; an interval's duration is the time to its end.
-    var total = 0.0
-    // An interval without an end leaves the total unknown; it is reported after the
-    // count and duplicate limits, which do not depend on it.
-    var unknownDuration: Outcome?
-    for event in events {
-      if let duration = event.duration {
-        total += duration
-      } else if event.kind == .measure {
-        // A measurement without a duration, such as an imported row with no duration cell.
-        if spec.maximumTotalDuration != nil, unknownDuration == nil {
-          unknownDuration = .inconclusive(
-            "\(event.name) at \(format(event.time)) s has no duration, so the total is unknown.",
-            window: window
-          )
-        }
-      } else if event.kind == .begin {
-        let end = trace.events.first {
-          $0.kind == .end && $0.name == event.name && $0.time >= event.time
-            && (event.intervalID == nil || $0.intervalID == event.intervalID)
-        }
-        guard let end else {
-          if spec.maximumTotalDuration != nil, unknownDuration == nil {
-            unknownDuration = .inconclusive(
-              "\(event.name) began at \(format(event.time)) s and never ended, so its duration is unknown.",
-              window: window
-            )
-          }
-          continue
-        }
-        total += end.time - event.time
-      }
-    }
     if let maximum = spec.maximumCount, events.count > maximum {
       findings.append(
         Finding(
@@ -955,6 +978,14 @@ struct Context {
       var reported = Set<String>()
       var lostTracking: (id: String, time: Double)?
       for frame in frames {
+        // A matching element that cannot be resolved before it is first seen is untracked too.
+        if lostTracking == nil,
+          let unresolved = frame.observations.first(where: {
+            selector.matches($0.id) && $0.status == .notFound && reference[$0.id] == nil
+          })
+        {
+          lostTracking = (unresolved.id, frame.time)
+        }
         // Elements seen earlier must stay observable; otherwise their motion is unknown.
         for id in reference.keys.sorted() where !reported.contains(id) {
           switch frame.observation(id)?.status {

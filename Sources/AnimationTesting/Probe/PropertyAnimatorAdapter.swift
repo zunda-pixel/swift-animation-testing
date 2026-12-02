@@ -212,10 +212,12 @@
         return
       }
       animator.fractionComplete = fraction
+      let started = CACurrentMediaTime()
       // Three read-back points, to establish when presentation reflects the new progress.
       let immediate = probe.sampleNow(label: "scrub \(fraction) immediate")
       CATransaction.flush()
       let flushed = probe.sampleNow(label: "scrub \(fraction) after flush")
+      recordState("fractionComplete \(fraction)")
       probe.sampleAfterNextCommit(label: "scrub \(fraction) next commit") { [self] nextCommit in
         instrumentation.event(
           "animator.scrub",
@@ -229,10 +231,12 @@
             "frameNextCommit": "\(nextCommit)",
           ]
         )
-      }
-      recordState("fractionComplete \(fraction)")
-      DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [self] in
-        scrub(animator, fractions: fractions.dropFirst(), hold: hold, finish: finish)
+        // Move to the next fraction only after this one's commit sample, then for the rest
+        // of the hold, so a short hold cannot sample a later fraction.
+        let remaining = max(0, hold - (CACurrentMediaTime() - started))
+        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [self] in
+          scrub(animator, fractions: fractions.dropFirst(), hold: hold, finish: finish)
+        }
       }
     }
 
