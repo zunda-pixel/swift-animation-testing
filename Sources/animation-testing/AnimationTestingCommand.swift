@@ -56,9 +56,16 @@
     @Option(help: "Extra evidence as <kind>=<path>; repeatable.") var evidence: [String] = []
 
     func validate() throws {
-      for item in evidence where !item.contains("=") {
-        throw ValidationError("Evidence must be <kind>=<path>: \(item)")
+      for item in evidence where Self.artifact(fromEvidence: item) == nil {
+        throw ValidationError("Evidence must be <kind>=<path> with both parts: \(item)")
       }
+    }
+
+    /// `<kind>=<path>` as an artifact, or `nil` when either part is missing or empty.
+    static func artifact(fromEvidence item: String) -> Artifact? {
+      let parts = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+      guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+      return Artifact(kind: String(parts[0]), path: String(parts[1]))
     }
 
     func run() async throws {
@@ -68,10 +75,8 @@
           CheckSuite.self,
           from: Data(contentsOf: URL(fileURLWithPath: self.suite))
         )
-        let extra = evidence.map { item in
-          let parts = item.split(separator: "=", maxSplits: 1).map(String.init)
-          return Artifact(kind: parts[0], path: parts[1])
-        }
+        // `validate()` rejected malformed items.
+        let extra = evidence.compactMap(Self.artifact(fromEvidence:))
         let report = Evaluator.evaluate(
           suite,
           on: trace,

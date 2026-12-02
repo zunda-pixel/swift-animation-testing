@@ -554,7 +554,7 @@ public struct EventBudget: Codable, Sendable, Equatable {
       ),
       identityKeys: try container.decodeIfPresent([String].self, forKey: .identityKeys),
       maximumDuplicates: try container.decodeIfPresent(Int.self, forKey: .maximumDuplicates),
-      minimumCount: try container.decode(Int.self, forKey: .minimumCount)
+      minimumCount: try container.decodeIfPresent(Int.self, forKey: .minimumCount) ?? 0
     )
     if let problem = invalidLimit {
       throw DecodingError.dataCorruptedError(

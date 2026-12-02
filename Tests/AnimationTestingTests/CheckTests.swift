@@ -1441,3 +1441,15 @@ private func openTrace(
     #expect(result.summary.contains("outside the recorded trace"))
   }
 }
+
+@Suite struct TwentySeventhReviewTests {
+  @Test func defaultsAnOmittedMinimumCountToZero() throws {
+    let json = #"""
+      {"name": "work", "window": {"start": {"reference": "traceStart", "offset": 0, "occurrence": 0},
+       "end": {"reference": "traceEnd", "offset": 0, "occurrence": 0}}, "maximumCount": 2}
+      """#
+    let budget = try JSONDecoder().decode(EventBudget.self, from: Data(json.utf8))
+    #expect(budget.minimumCount == 0)
+    #expect(budget.maximumCount == 2)
+  }
+}
