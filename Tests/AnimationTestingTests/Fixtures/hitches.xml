@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<trace-query-result>
+<node xpath='//trace-toc[1]/run[1]/data[1]/table[30]'><schema name="hitches"><col><mnemonic>start</mnemonic></col><col><mnemonic>duration</mnemonic></col><col><mnemonic>process</mnemonic></col><col><mnemonic>is-system</mnemonic></col><col><mnemonic>swap-id</mnemonic></col><col><mnemonic>label</mnemonic></col><col><mnemonic>display</mnemonic></col><col><mnemonic>narrative-description</mnemonic></col></schema>
+<row><start-time id="1" fmt="00:01.200.000">1200000000</start-time><duration id="2" fmt="8.33 ms">8333333</duration><process id="3" fmt="Example (42)"><pid id="4" fmt="42">42</pid></process><boolean id="5" fmt="No">0</boolean><uint64 id="6" fmt="1">1</uint64><string id="7" fmt="0x1">0x1</string><string id="8" fmt="Display 2">Display 2</string><narrative id="9" fmt="Potentially expensive app update(s)">Potentially expensive app update(s)</narrative></row>
+<row><start-time id="10" fmt="00:03.000.000">3000000000</start-time><duration id="11" fmt="16.67 ms">16666666</duration><process id="12" fmt="SpringBoard (7)"><pid id="13" fmt="7">7</pid></process><boolean ref="5"/><uint64 id="14" fmt="2">2</uint64><string id="15" fmt="0x2">0x2</string><string ref="8"/><narrative ref="9"/></row>
+</node></trace-query-result>
