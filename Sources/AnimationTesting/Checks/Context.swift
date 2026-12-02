@@ -1095,6 +1095,25 @@ struct Context {
       var lostTracking: (id: String, time: Double)?
       // Elements detached before they were first seen; attaching later is entering the window.
       var detachedBeforeSeen = Set<String>()
+      // Elements observed in the sample just before the window. One that is gone in the first
+      // window sample may have left after the window began, so its motion is unknown.
+      let leadingLimit = spec.maximumLeadingGap ?? defaultMaximumSamplingGap
+      var seenJustBefore = Set<String>()
+      if let preceding = cadenceFrames.last(where: { $0.time < window.start }),
+        window.start - preceding.time <= leadingLimit
+      {
+        seenJustBefore = Set(
+          preceding.observations.filter { selector.matches($0.id) && $0.status == .observed }
+            .map(\.id)
+        )
+      }
+      if let first = frames.first, lostTracking == nil,
+        let gone = seenJustBefore.sorted().first(where: {
+          first.observation($0)?.status != .observed
+        })
+      {
+        lostTracking = (gone, first.time)
+      }
       for frame in frames {
         for observation in frame.observations
         where selector.matches(observation.id) && observation.status == .detached
@@ -1286,8 +1305,10 @@ struct Context {
     // prove a stall when they start in the window.
     let sampled = intervals.map { ($0.0.time, $0.1.time) }
     for gap in trace.gaps
-    where gap.elementID == nil && gap.start >= (frames.first?.time ?? window.start)
-      && gap.start <= window.end && gap.end - gap.start > spec.maximumInterval
+    where gap.elementID == nil && gap.start <= window.end
+      && (gap.start >= window.start
+        || (spec.includesPrecedingInterval == true && gap.end > window.start))
+      && gap.end - gap.start > spec.maximumInterval
       && !sampled.contains(where: { abs($0.0 - gap.start) < 1e-6 && abs($0.1 - gap.end) < 1e-6 })
     {
       longest = max(longest, gap.end - gap.start)

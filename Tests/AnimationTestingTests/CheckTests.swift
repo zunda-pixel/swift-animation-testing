@@ -1527,3 +1527,48 @@ private func openTrace(
     #expect(sequence == EventSequence([.init("import.instruments")]))
   }
 }
+
+@Suite struct ThirtiethReviewTests {
+  @Test func catchesARecordedGapWhoseFirstCallbackWasNotStored() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 6, interval: 0.02) { _ in [] }
+    builder.addFrames(from: 0.30, count: 20, interval: 0.02) { _ in [] }
+    var trace = builder.build()
+    // The callback at 0.11 s was not stored; the gap from it to 0.30 s was recorded.
+    trace.gaps.append(ObservationGap(start: 0.11, end: 0.30, reason: "gap"))
+    let check = Check(
+      "gaps",
+      .callbackGaps(
+        CallbackGaps(
+          window: TimeWindow(from: TimeAnchor(reference: .traceStart, offset: 0.10), to: .traceEnd),
+          maximumInterval: 0.05
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: trace).status == .fail)
+  }
+
+  @Test func leavesQuiescenceUnknownWhenATargetIsGoneAtTheWindowStart() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .end, at: 0.1)
+    builder.addFrames(count: 30) { time in
+      [
+        observed("title.a", x: 10),
+        time < 0.1
+          ? observed("title.b", x: 100) : ElementObservation(id: "title.b", status: .detached),
+      ]
+    }
+    let check = Check(
+      "still",
+      .quiescence(
+        Quiescence(
+          stillElements: "title.*",
+          window: TimeWindow(from: .event("transition.open", .end), to: .traceEnd)
+        )
+      )
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .inconclusive)
+    #expect(result.summary.contains("title.b"))
+  }
+}
