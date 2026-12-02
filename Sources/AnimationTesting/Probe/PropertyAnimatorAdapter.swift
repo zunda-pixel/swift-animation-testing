@@ -141,6 +141,22 @@
         }
         return
       }
+      // Scrubbing advances after each commit sample, which an event-only probe never takes.
+      if case .scrub = mode, !probe.configuration.samplesGeometry {
+        instrumentation.event(
+          "animator.unsupported",
+          input: [
+            "animator": name,
+            "reason":
+              "scrubbing needs after-commit samples, which an event-only probe does not take",
+          ]
+        )
+        if animator.state == .inactive {
+          animator.startAnimation()
+          recordState("startAnimation")
+        }
+        return
+      }
       switch mode {
       case .play:
         if animator.state == .inactive {

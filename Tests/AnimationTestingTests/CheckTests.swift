@@ -1196,3 +1196,67 @@ private func openTrace(
     #expect(report.status(of: "jump") == .inconclusive)
   }
 }
+
+@Suite struct NineteenthReviewTests {
+  private func traceWithUnmatchedEnd() -> AnimationTrace {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 60) { _ in [] }
+    // The interval began before recording started; only its end was captured.
+    builder.event("work", .end, at: 0.3)
+    return builder.build()
+  }
+
+  @Test func countsAnUnmatchedEndAsWorkRunningSinceTheTraceStart() {
+    let check = Check(
+      "budget",
+      .eventBudget(
+        EventBudget(
+          name: "work",
+          window: TimeWindow(from: TimeAnchor(reference: .traceStart, offset: 0.1), to: .traceEnd),
+          maximumTotalDuration: 0.1
+        )
+      )
+    )
+    let result = Evaluator.evaluate(check, on: traceWithUnmatchedEnd())
+    #expect(result.status == .fail)
+    #expect(result.summary.contains("200.0 ms"))
+  }
+
+  @Test func reportsAnUnmatchedEndInsideAQuietWindow() {
+    let check = Check(
+      "quiet",
+      .quiescence(
+        Quiescence(
+          events: ["work"],
+          window: TimeWindow(from: TimeAnchor(reference: .traceStart, offset: 0.2), to: .traceEnd)
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: traceWithUnmatchedEnd()).status == .fail)
+  }
+
+  @Test func ignoresAnUnmatchedEndBeforeTheWindow() {
+    let check = Check(
+      "quiet",
+      .quiescence(
+        Quiescence(
+          events: ["work"],
+          window: TimeWindow(from: TimeAnchor(reference: .traceStart, offset: 0.4), to: .traceEnd)
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: traceWithUnmatchedEnd()).status == .pass)
+  }
+
+  @Test func keepsDistinctInputsWithSeparatorsApart() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 30) { _ in [] }
+    builder.event("measure", .instant, at: 0.1, input: ["a": "1|b=2"])
+    builder.event("measure", .instant, at: 0.2, input: ["a": "1", "b": "2"])
+    let check = Check(
+      "duplicates",
+      .eventBudget(EventBudget(name: "measure", window: .wholeTrace, maximumDuplicates: 0))
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .pass)
+  }
+}

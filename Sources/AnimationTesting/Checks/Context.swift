@@ -753,6 +753,44 @@ struct Context {
     "(\(format(rect.x, digits: 1)), \(format(rect.y, digits: 1)), \(format(rect.width, digits: 1)) × \(format(rect.height, digits: 1)))"
   }
 
+  /// What makes two events identical work for the duplicate limit.
+  private struct Identity: Hashable {
+    struct Value: Hashable {
+      var key: String
+      var value: String?
+    }
+
+    var name: String
+    var values: [Value]
+  }
+
+  // MARK: Unmatched interval ends
+
+  /// End events with no earlier begin in the trace: intervals that began before recording
+  /// started and were running from the trace start until their end.
+  func unmatchedEnds() -> [EventRecord] {
+    var open: [String: [EventRecord]] = [:]
+    var unmatched: [EventRecord] = []
+    for event in trace.events.sorted(by: { $0.time < $1.time }) {
+      switch event.kind {
+      case .begin:
+        open[event.name, default: []].append(event)
+      case .end:
+        let index = open[event.name]?.firstIndex {
+          $0.intervalID == nil || event.intervalID == nil || $0.intervalID == event.intervalID
+        }
+        if let index {
+          open[event.name]?.remove(at: index)
+        } else {
+          unmatched.append(event)
+        }
+      default:
+        break
+      }
+    }
+    return unmatched
+  }
+
   // MARK: Event budget
 
   func eventBudget(_ spec: EventBudget) -> Outcome {
@@ -812,6 +850,12 @@ struct Context {
       // Only the part of the work inside the window counts toward its total.
       total += max(0, min(finish, window.end) - max(event.time, window.start))
     }
+    // An end without a begin is work that was already running when recording started.
+    for end in unmatchedEnds()
+    where spec.name.matches(end.name) && end.time > window.start && window.end >= 0 {
+      events.insert(end, at: 0)
+      total += max(0, min(end.time, window.end) - max(0, window.start))
+    }
     // Too few events may mean the instrumentation did not run; that is reported after the
     // limits, which the recorded events can already break.
     let tooFew: Outcome? =
@@ -843,11 +887,14 @@ struct Context {
     }
     var duplicates = 0
     if let allowed = spec.maximumDuplicates {
-      var seen: [String: (count: Int, first: Double)] = [:]
+      var seen: [Identity: (count: Int, first: Double)] = [:]
       for event in events {
         let keys = (spec.identityKeys ?? Array(event.input.keys)).sorted()
-        let identity =
-          event.name + "|" + keys.map { "\($0)=\(event.input[$0] ?? "nil")" }.joined(separator: "|")
+        // Structured, so values that contain separators cannot collide.
+        let identity = Identity(
+          name: event.name,
+          values: keys.map { Identity.Value(key: $0, value: event.input[$0]) }
+        )
         let entry = seen[identity, default: (0, event.time)]
         seen[identity] = (entry.count + 1, entry.first)
         if entry.count > allowed {
@@ -929,6 +976,19 @@ struct Context {
           actual: end.map { "began at \(format(begin.time)) s, ended at \(format($0.time)) s" }
             ?? "began at \(format(begin.time)) s and never ended",
           message: "\(begin.name) was still running when the window started."
+        )
+      )
+    }
+    // Intervals that began before recording started and ended inside or after the window.
+    for end in unmatchedEnds() where end.time > window.start {
+      guard spec.events.contains(where: { $0.matches(end.name) }) else { continue }
+      findings.append(
+        Finding(
+          time: window.start,
+          elementID: end.name,
+          expected: "no \(end.name) running after settling",
+          actual: "began before the trace started, ended at \(format(end.time)) s",
+          message: "\(end.name) was still running when the window started."
         )
       )
     }

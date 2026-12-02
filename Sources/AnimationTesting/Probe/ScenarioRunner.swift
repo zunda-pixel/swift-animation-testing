@@ -41,6 +41,9 @@
     public var leadIn: TimeInterval = 0.4
     private var executedSteps = 0
     private var lastStepTime: Double?
+    /// Counts runs, so steps scheduled by a run that already ended do nothing.
+    private var generation = 0
+    private var activeGeneration: Int?
 
     private var allStepsExecuted: Bool { executedSteps == steps.count }
 
@@ -74,8 +77,13 @@
         let base = probe.now + leadIn
         executedSteps = 0
         lastStepTime = nil
+        generation += 1
+        let current = generation
+        activeGeneration = current
         for step in steps {
           DispatchQueue.main.asyncAfter(deadline: .now() + leadIn + step.at) { [self] in
+            // A step that comes due after a timeout ended its run must not touch the UI.
+            guard activeGeneration == current else { return }
             let executed = probe.now
             executedSteps += 1
             lastStepTime = executed
@@ -87,6 +95,7 @@
           }
         }
         waitForEnd(start: base) { [self] status in
+          activeGeneration = nil
           probe.showSyncMarker("end")
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
             instrumentation.sink = nil
