@@ -247,6 +247,8 @@ indentation, one argument per line when a call or declaration wraps):
 swift format --in-place --recursive Package.swift Sources Tests Experiments
 ```
 
+CI runs `swift format lint -r -p -s .` on every pull request (`.github/workflows/ci.yml`).
+
 ```sh
 scripts/check-toolchain.sh
 swift test
