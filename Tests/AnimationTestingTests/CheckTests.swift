@@ -1418,3 +1418,26 @@ private func openTrace(
     #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
   }
 }
+
+@Suite struct TwentyFifthReviewTests {
+  @Test func rejectsAWindowThatEndsAfterTheTrace() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 30) { _ in [] }
+    builder.event("transition.open", .end, at: 0.3)
+    let check = Check(
+      "quiet",
+      .quiescence(
+        Quiescence(
+          events: ["work"],
+          window: TimeWindow(
+            from: .event("transition.open", .end),
+            to: .event("transition.open", .end, offset: 0.5)
+          )
+        )
+      )
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .inconclusive)
+    #expect(result.summary.contains("outside the recorded trace"))
+  }
+}

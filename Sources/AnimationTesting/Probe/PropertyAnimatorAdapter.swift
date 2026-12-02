@@ -103,11 +103,22 @@
     private var animator: UIViewPropertyAnimator?
     private var link: CADisplayLink?
     private var lastState: [String: String]?
-    /// The probe run that took the animator. Work that comes due after it ends does nothing.
-    private var run: Int?
+    /// One takeover of one animator in one probe run. Callbacks capture it, and work that
+    /// comes due after its run ended, or after the driver took another animator, does nothing.
+    private struct Token: Equatable {
+      var id: Int
+      var run: Int
+    }
+
+    private var takeover: Token?
+    private var takeovers = 0
     private var scrubbing = false
 
-    private var inRun: Bool { run != nil && probe.currentRun == run }
+    private func isLive(_ token: Token) -> Bool {
+      takeover == token && probe.currentRun == token.run
+    }
+
+    private var inRun: Bool { takeover.map(isLive) ?? false }
     private var claimedRun: Int?
 
     var claimIsCurrent: Bool { claimedRun != nil && probe.currentRun == claimedRun }
@@ -129,27 +140,32 @@
     }
 
     func take(_ animator: UIViewPropertyAnimator) {
+      // Anything left from an earlier takeover stops here.
+      stopPolling()
+      scrubbing = false
+      lastState = nil
       self.animator = animator
-      run = probe.currentRun
       // Without a running probe nothing is recorded or sampled, so the animation just plays.
-      guard run != nil else {
+      guard let run = probe.currentRun else {
+        takeover = nil
         if animator.state == .inactive { animator.startAnimation() }
         return
       }
-      probe.onRunEnd { [self] in runEnded() }
+      takeovers += 1
+      let token = Token(id: takeovers, run: run)
+      takeover = token
+      probe.onRunEnd { [self] in runEnded(token) }
       // The animator keeps its completion handlers until it finishes, so this
       // capture keeps the driver alive exactly as long as the animation.
       animator.addCompletion { [self] position in
-        guard inRun else {
-          stopPolling()
-          return
-        }
+        guard isLive(token) else { return }
         instrumentation.event(
           "animator.completion",
           input: ["animator": name, "position": Self.describe(position)]
         )
         recordState("completion")
         DispatchQueue.main.async { [self] in
+          guard isLive(token) else { return }
           recordState("after completion")
           stopPolling()
         }
@@ -201,7 +217,7 @@
         animator.pauseAnimation()
         recordState("pauseAnimation")
         scrubbing = true
-        scrub(animator, fractions: fractions[...], hold: hold, finish: finish)
+        scrub(animator, fractions: fractions[...], hold: hold, finish: finish, token: token)
       case .reverse(let after, let resumeAfter):
         if animator.state == .inactive {
           animator.startAnimation()
@@ -209,7 +225,9 @@
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + after) { [self] in
           // The animation may already have finished; continuing an inactive animator is an error.
-          guard inRun, animator.state == .active, animator.isInterruptible else { return }
+          guard isLive(token), animator.state == .active, animator.isInterruptible else {
+            return
+          }
           animator.pauseAnimation()
           recordState("pauseAnimation")
           animator.isReversed = true
@@ -223,7 +241,9 @@
           recordState("continueAnimation reversed")
           guard let resumeAfter else { return }
           DispatchQueue.main.asyncAfter(deadline: .now() + resumeAfter) { [self] in
-            guard inRun, animator.state == .active, animator.isInterruptible else { return }
+            guard isLive(token), animator.state == .active, animator.isInterruptible else {
+              return
+            }
             animator.pauseAnimation()
             animator.isReversed = false
             instrumentation.event(
@@ -243,10 +263,11 @@
       _ animator: UIViewPropertyAnimator,
       fractions: ArraySlice<CGFloat>,
       hold: TimeInterval,
-      finish: Finish
+      finish: Finish,
+      token: Token
     ) {
       // A scrub whose run ended was already settled by `runEnded`.
-      guard scrubbing, inRun else { return }
+      guard scrubbing, isLive(token) else { return }
       guard let fraction = fractions.first else {
         settle(animator, finish)
         return
@@ -259,6 +280,7 @@
       let flushed = probe.sampleNow(label: "scrub \(fraction) after flush")
       recordState("fractionComplete \(fraction)")
       probe.sampleAfterNextCommit(label: "scrub \(fraction) next commit") { [self] nextCommit in
+        guard isLive(token) else { return }
         instrumentation.event(
           "animator.scrub",
           input: [
@@ -275,7 +297,13 @@
         // of the hold, so a short hold cannot sample a later fraction.
         let remaining = max(0, hold - (CACurrentMediaTime() - started))
         DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [self] in
-          scrub(animator, fractions: fractions.dropFirst(), hold: hold, finish: finish)
+          scrub(
+            animator,
+            fractions: fractions.dropFirst(),
+            hold: hold,
+            finish: finish,
+            token: token
+          )
         }
       }
     }
@@ -300,7 +328,9 @@
 
     /// When the run ends mid-scrub, the pending steps will not run; settle the animator so the
     /// app is not left paused, without sampling or recording anything.
-    private func runEnded() {
+    private func runEnded(_ token: Token) {
+      // A later takeover owns the driver now; its own run end handles it.
+      guard takeover == token else { return }
       stopPolling()
       guard scrubbing, let animator, case .scrub(_, _, _, let finish) = mode else { return }
       guard animator.state == .active else {

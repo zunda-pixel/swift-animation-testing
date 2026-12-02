@@ -57,6 +57,16 @@ struct Context {
         .inconclusive("Window end \(format(end)) precedes its start \(format(start)).")
       )
     }
+    // Nothing was recorded outside the trace, so a window reaching past it cannot be judged.
+    let tolerance = 1e-9
+    guard start >= -tolerance, end <= traceEnd + tolerance else {
+      return .failure(
+        .inconclusive(
+          "Window \(format(start))–\(format(end)) s reaches outside the recorded trace (0–\(format(traceEnd)) s).",
+          window: (start, end)
+        )
+      )
+    }
     return .success((start, end))
   }
 
