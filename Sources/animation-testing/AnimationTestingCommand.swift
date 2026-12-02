@@ -112,9 +112,8 @@
         )
         let record = try VideoSyncEstimator.estimate(
           markers: trace.syncMarkers,
-          edges: VideoSyncEstimator.edges(presence: recording.presence),
+          candidates: recording.candidates,
           videoPath: video,
-          frameCount: recording.presence.count,
           medianFrameInterval: recording.medianFrameInterval
         )
         trace.videoSync = record

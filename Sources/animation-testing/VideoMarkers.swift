@@ -8,14 +8,15 @@
   /// Reads a screen recording and reports, per frame, whether the sync marker is visible.
   enum VideoMarkerReader {
     struct Result {
-      var presence: [(videoTime: Double, visible: Bool)]
+      /// Per-frame marker presence for each marker location that fits the video.
+      var candidates: [[(videoTime: Double, visible: Bool)]]
       var medianFrameInterval: Double
     }
 
     /// A frame shows the marker when most of the marker's own rectangle is saturated magenta.
     /// `marker` and `window` are in window points; the video must show the whole window,
-    /// possibly rotated. Each rotation that fits the video is checked, and the one that
-    /// shows the marker in the most frames is used.
+    /// possibly rotated. Each rotation that fits the video is read; aligning with the trace
+    /// picks the one whose transitions match.
     static func read(_ url: URL, marker: Rect, window: Size) async throws -> Result {
       let asset = AVURLAsset(url: url)
       guard let track = try await asset.loadTracks(withMediaType: .video).first else {
@@ -55,16 +56,12 @@
           visible.append(shown)
         }
       }
-      let count = regions?.count ?? 0
-      let best = (0..<count).max { a, b in
-        visible.count { $0[a] } < visible.count { $0[b] }
-      }
-      let presence = zip(times, visible).map { time, shown in
-        (videoTime: time, visible: best.map { shown[$0] } ?? false)
+      let candidates = (0..<(regions?.count ?? 0)).map { index in
+        zip(times, visible).map { (videoTime: $0, visible: $1[index]) }
       }
       let intervals = zip(times, times.dropFirst()).map { $1 - $0 }.sorted()
       return Result(
-        presence: presence,
+        candidates: candidates,
         medianFrameInterval: intervals.isEmpty ? 0 : intervals[intervals.count / 2]
       )
     }

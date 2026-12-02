@@ -77,6 +77,36 @@ public enum VideoSyncEstimator {
   }
 
   /// Converts per-frame marker presence into transitions.
+  /// Aligns the trace with whichever candidate reading of the video matches its marker
+  /// transitions best: the one that aligns with the smallest error bound. Each candidate is
+  /// the per-frame marker presence read from one possible marker location. When none aligns,
+  /// the first candidate's error is thrown.
+  public static func estimate(
+    markers: [SyncMarker],
+    candidates: [[(videoTime: Double, visible: Bool)]],
+    videoPath: String,
+    medianFrameInterval: Double
+  ) throws -> VideoSyncRecord {
+    var best: VideoSyncRecord?
+    var firstError: (any Error)?
+    for presence in candidates {
+      do {
+        let record = try estimate(
+          markers: markers,
+          edges: edges(presence: presence),
+          videoPath: videoPath,
+          frameCount: presence.count,
+          medianFrameInterval: medianFrameInterval
+        )
+        if best.map({ record.errorBound < $0.errorBound }) ?? true { best = record }
+      } catch {
+        if firstError == nil { firstError = error }
+      }
+    }
+    if let best { return best }
+    throw firstError ?? VideoSyncError.notEnoughEdges(0)
+  }
+
   public static func edges(presence: [(videoTime: Double, visible: Bool)]) -> [VideoMarkerEdge] {
     var edges: [VideoMarkerEdge] = []
     var previous = false

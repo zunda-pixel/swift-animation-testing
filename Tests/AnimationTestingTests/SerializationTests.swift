@@ -217,3 +217,62 @@ import Testing
     )
   }
 }
+
+@Suite struct VideoSyncCandidateTests {
+  private let markers = [
+    SyncMarker(
+      name: "start",
+      shownTime: 0.0,
+      hiddenTime: 0.15,
+      frame: Rect(x: 0, y: 629, width: 40, height: 40),
+      color: "FF00FF"
+    ),
+    SyncMarker(
+      name: "end",
+      shownTime: 2.6,
+      hiddenTime: 2.75,
+      frame: Rect(x: 0, y: 629, width: 40, height: 40),
+      color: "FF00FF"
+    ),
+  ]
+
+  private func presence(
+    _ visible: (Double) -> Bool
+  ) -> [(videoTime: Double, visible: Bool)] {
+    (0..<600).map { frame in
+      let videoTime = Double(frame) / 60
+      return (videoTime, visible(videoTime))
+    }
+  }
+
+  @Test func picksTheCandidateWhoseTransitionsMatchTheTrace() throws {
+    // Magenta UI covers another possible marker location for most of the recording,
+    // with four transitions spaced unlike the markers.
+    let decoy = presence { ($0 >= 1 && $0 < 4) || ($0 >= 4.5 && $0 < 9) }
+    let real = presence { time in
+      let trace = time - 5.3
+      return (trace >= 0.025 && trace < 0.175) || (trace >= 2.62 && trace < 2.775)
+    }
+    #expect(decoy.count { $0.visible } > real.count { $0.visible })
+    let sync = try VideoSyncEstimator.estimate(
+      markers: markers,
+      candidates: [decoy, real],
+      videoPath: "v.mp4",
+      medianFrameInterval: 1.0 / 60
+    )
+    #expect(abs(sync.offset - -5.33) < 0.02)
+    #expect(sync.errorBound < 0.04)
+  }
+
+  @Test func reportsWhyNoCandidateAligns() {
+    let none = presence { _ in false }
+    #expect(throws: VideoSyncError.self) {
+      try VideoSyncEstimator.estimate(
+        markers: markers,
+        candidates: [none, none],
+        videoPath: "v.mp4",
+        medianFrameInterval: 1.0 / 60
+      )
+    }
+  }
+}
