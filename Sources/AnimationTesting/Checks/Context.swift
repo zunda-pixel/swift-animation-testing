@@ -743,12 +743,14 @@ struct Context {
         && ($0.kind == .measure || $0.kind == .instant || $0.kind == .begin)
         && $0.time >= window.start && $0.time <= window.end
     }
-    guard events.count >= spec.minimumCount else {
-      return .inconclusive(
+    // Too few events may mean the instrumentation did not run; that is reported after the
+    // limits, which the recorded events can already break.
+    let tooFew: Outcome? =
+      events.count < spec.minimumCount
+      ? .inconclusive(
         "Only \(events.count) \(spec.name.pattern) events; at least \(spec.minimumCount) expected, so the instrumentation may not have run.",
         window: window
-      )
-    }
+      ) : nil
     var findings: [Finding] = []
     // Measured work carries its duration; an interval's duration is the time to its end.
     var total = 0.0
@@ -820,6 +822,7 @@ struct Context {
       }
     }
     if let unknownDuration { return preservingFailures(findings, unknownDuration) }
+    if let tooFew { return preservingFailures(findings, tooFew) }
     let summary =
       findings.isEmpty
       ? "\(events.count) \(spec.name.pattern) events, \(format(total * 1000, digits: 2)) ms total, no budget exceeded."
@@ -842,6 +845,21 @@ struct Context {
     case .success(let value): window = value
     }
     var findings: [Finding] = []
+    // Measured work that started before the window but was still running in it.
+    for measure in trace.events where measure.kind == .measure && measure.time < window.start {
+      guard spec.events.contains(where: { $0.matches(measure.name) }),
+        let duration = measure.duration, measure.time + duration > window.start
+      else { continue }
+      findings.append(
+        Finding(
+          time: window.start,
+          elementID: measure.name,
+          expected: "no \(measure.name) running after settling",
+          actual: "measured from \(format(measure.time)) s to \(format(measure.time + duration)) s",
+          message: "\(measure.name) was still running when the window started."
+        )
+      )
+    }
     // Intervals that began before the window and were still running in it.
     for begin in trace.events where begin.kind == .begin && begin.time < window.start {
       guard spec.events.contains(where: { $0.matches(begin.name) }) else { continue }
@@ -1008,13 +1026,15 @@ struct Context {
       $0.time <= window.end
     }
     let frames = Array(slice)
-    guard frames.count >= spec.minimumFrames else {
-      return .inconclusive(
+    // A long interval between two callbacks already proves a stall; too few frames is
+    // reported only when nothing failed.
+    let tooFewFrames: Outcome? =
+      frames.count < spec.minimumFrames
+      ? .inconclusive(
         "Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.",
         window: window,
         frames: frames.count
-      )
-    }
+      ) : nil
     var findings: [Finding] = []
     var longest = 0.0
     // The interval that crosses the window end counts too; without a later frame it is unknown.
@@ -1050,6 +1070,7 @@ struct Context {
       }
     }
     if let unknownTail { return preservingFailures(findings, unknownTail) }
+    if let tooFewFrames { return preservingFailures(findings, tooFewFrames) }
     let summary =
       findings.isEmpty
       ? "Longest display-link callback interval \(format(longest * 1000, digits: 1)) ms."

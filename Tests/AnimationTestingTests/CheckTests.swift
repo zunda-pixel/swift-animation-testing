@@ -937,3 +937,52 @@ private func openTrace(
     #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
   }
 }
+
+@Suite struct TwelfthReviewTests {
+  @Test func catchesMeasuredWorkThatRunsIntoTheSettledWindow() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 60) { _ in [] }
+    builder.event("transition.open", .end, at: 0.2)
+    builder.event("message.size", .measure, at: 0.2, input: ["id": "0"], duration: 0.2)
+    let check = Check(
+      "quiet",
+      .quiescence(
+        Quiescence(
+          events: ["message.*"],
+          window: TimeWindow(from: .event("transition.open", .end, offset: 0.05), to: .traceEnd)
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+  }
+
+  @Test func keepsBudgetViolationsBelowTheMinimumCount() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 70) { _ in [] }
+    builder.event("relayout", .measure, at: 0.1, duration: 1.0)
+    let budget = EventBudget(
+      name: "relayout",
+      window: .wholeTrace,
+      maximumTotalDuration: 0.1,
+      minimumCount: 2
+    )
+    let result = Evaluator.evaluate(Check("budget", .eventBudget(budget)), on: builder.build())
+    #expect(result.status == .fail)
+    #expect(result.summary.contains("could not be judged"))
+  }
+
+  @Test func judgesAStallBetweenTwoCallbacks() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.0)
+    builder.event("transition.open", .end, at: 0.3)
+    builder.addFrames(count: 1) { _ in [] }
+    builder.addFrames(from: 0.25, count: 1) { _ in [] }
+    builder.addFrames(from: 0.31, count: 1) { _ in [] }
+    let window = TimeWindow(
+      from: .event("transition.open", .begin),
+      to: .event("transition.open", .end)
+    )
+    let check = Check("gaps", .callbackGaps(CallbackGaps(window: window, maximumInterval: 0.05)))
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+  }
+}
