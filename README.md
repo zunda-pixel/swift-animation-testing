@@ -21,9 +21,14 @@ SwiftPM cannot enforce an Xcode version. Run `scripts/check-toolchain.sh` in CI 
 older macOS or Xcode. The host tool reads recordings with the AVFoundation reader API introduced
 in macOS 26 and uses `xcrun xctrace` from the selected Xcode.
 
-The library depends on [swift-algorithms](https://github.com/apple/swift-algorithms). The host tool
-also uses [swift-argument-parser](https://github.com/apple/swift-argument-parser) and
-[swift-subprocess](https://github.com/swiftlang/swift-subprocess).
+The library depends on [swift-algorithms](https://github.com/apple/swift-algorithms),
+[swift-async-algorithms](https://github.com/apple/swift-async-algorithms) and
+[swift-collections](https://github.com/apple/swift-collections). The host tool also uses
+[swift-argument-parser](https://github.com/apple/swift-argument-parser),
+[swift-subprocess](https://github.com/swiftlang/swift-subprocess),
+[swift-retry](https://github.com/fumoboy007/swift-retry) to retry `xctrace export`, and
+[swift-async-operations](https://github.com/mtj0928/swift-async-operations) to export Instruments
+tables in parallel.
 
 ## Structure
 
@@ -235,8 +240,8 @@ thresholds from the spread of normal runs and from injected defects, not from fi
 
 ## Development
 
-Code is formatted with the toolchain's swift-format and `.swift-format` (120 columns, one argument per
-line when a call or declaration wraps):
+Code is formatted with the toolchain's swift-format and `.swift-format` (default line length and
+indentation, one argument per line when a call or declaration wraps):
 
 ```sh
 swift format --in-place --recursive Package.swift Sources Tests Experiments

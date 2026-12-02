@@ -4,120 +4,129 @@ public import Foundation
 /// A table exported with `xcrun xctrace export --xpath`, with Instruments' `id` and
 /// `ref` deduplication resolved. Each cell holds the display value (`fmt`) and the raw text.
 public struct XCTraceTable: Sendable, Equatable {
-    public struct Cell: Sendable, Equatable {
-        public var display: String
-        public var raw: String
+  public struct Cell: Sendable, Equatable {
+    public var display: String
+    public var raw: String
+  }
+
+  public var schema: String
+  public var columns: [String]
+  public var rows: [[String: Cell]]
+
+  public static func xpath(schema: String, run: Int = 1) -> String {
+    #"/trace-toc/run[@number="\#(run)"]/data/table[@schema="\#(schema)"]"#
+  }
+
+  public static func parse(_ data: Data) throws -> XCTraceTable {
+    let delegate = Delegate()
+    let parser = XMLParser(data: data)
+    // XMLParser holds its delegate unowned; `delegate` outlives parsing.
+    unsafe parser.delegate = delegate
+    guard parser.parse() else {
+      throw TraceError.malformed(
+        "xctrace export XML: \(parser.parserError.map(String.init(describing:)) ?? "unknown error")"
+      )
+    }
+    return XCTraceTable(schema: delegate.schema, columns: delegate.columns, rows: delegate.rows)
+  }
+
+  /// A time cell's raw value in seconds since the start of the recording.
+  public static func seconds(_ cell: Cell?) -> Double? {
+    cell.flatMap { UInt64($0.raw) }.map { Double($0) / 1_000_000_000 }
+  }
+
+  private final class Delegate: NSObject, XMLParserDelegate {
+    var schema = ""
+    var columns: [String] = []
+    var rows: [[String: Cell]] = []
+    private var values: [String: Cell] = [:]
+    private var inMnemonic = false
+    private var mnemonic = ""
+    private var depth = 0
+    private var rowDepth: Int?
+    private var columnIndex = 0
+    private var current: [String: Cell] = [:]
+    private var stack: [(id: String?, fmt: String, text: String, column: String?)] = []
+
+    func parser(
+      _ parser: XMLParser,
+      didStartElement name: String,
+      namespaceURI: String?,
+      qualifiedName: String?,
+      attributes: [String: String] = [:]
+    ) {
+      depth += 1
+      if name == "schema" { schema = attributes["name"] ?? "" }
+      if name == "mnemonic" {
+        inMnemonic = true
+        mnemonic = ""
+        return
+      }
+      if name == "row" {
+        rowDepth = depth
+        columnIndex = 0
+        current = [:]
+        return
+      }
+      guard let rowDepth else { return }
+      var column: String?
+      if depth == rowDepth + 1 {
+        column = columnIndex < columns.count ? columns[columnIndex] : nil
+        columnIndex += 1
+      }
+      if let ref = attributes["ref"] {
+        if let column, let value = values[ref] { current[column] = value }
+        stack.append((nil, "", "", nil))
+        return
+      }
+      stack.append((attributes["id"], attributes["fmt"] ?? "", "", column))
     }
 
-    public var schema: String
-    public var columns: [String]
-    public var rows: [[String: Cell]]
-
-    public static func xpath(schema: String, run: Int = 1) -> String {
-        #"/trace-toc/run[@number="\#(run)"]/data/table[@schema="\#(schema)"]"#
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+      if inMnemonic {
+        mnemonic += string
+      } else if !stack.isEmpty {
+        stack[stack.count - 1].text += string
+      }
     }
 
-    public static func parse(_ data: Data) throws -> XCTraceTable {
-        let delegate = Delegate()
-        let parser = XMLParser(data: data)
-        // XMLParser holds its delegate unowned; `delegate` outlives parsing.
-        unsafe parser.delegate = delegate
-        guard parser.parse() else {
-            throw TraceError.malformed(
-                "xctrace export XML: \(parser.parserError.map(String.init(describing:)) ?? "unknown error")"
-            )
-        }
-        return XCTraceTable(schema: delegate.schema, columns: delegate.columns, rows: delegate.rows)
+    func parser(
+      _ parser: XMLParser,
+      didEndElement name: String,
+      namespaceURI: String?,
+      qualifiedName: String?
+    ) {
+      defer { depth -= 1 }
+      if name == "mnemonic" {
+        inMnemonic = false
+        columns.append(mnemonic)
+        return
+      }
+      if name == "row" {
+        rowDepth = nil
+        rows.append(current)
+        return
+      }
+      guard rowDepth != nil, let element = stack.popLast() else { return }
+      let cell = Cell(
+        display: element.fmt,
+        raw: String(element.text.trimming(while: \.isWhitespace))
+      )
+      if let id = element.id { values[id] = cell }
+      if let column = element.column { current[column] = cell }
     }
-
-    /// A time cell's raw value in seconds since the start of the recording.
-    public static func seconds(_ cell: Cell?) -> Double? {
-        cell.flatMap { UInt64($0.raw) }.map { Double($0) / 1_000_000_000 }
-    }
-
-    private final class Delegate: NSObject, XMLParserDelegate {
-        var schema = ""
-        var columns: [String] = []
-        var rows: [[String: Cell]] = []
-        private var values: [String: Cell] = [:]
-        private var inMnemonic = false
-        private var mnemonic = ""
-        private var depth = 0
-        private var rowDepth: Int?
-        private var columnIndex = 0
-        private var current: [String: Cell] = [:]
-        private var stack: [(id: String?, fmt: String, text: String, column: String?)] = []
-
-        func parser(
-            _ parser: XMLParser,
-            didStartElement name: String,
-            namespaceURI: String?,
-            qualifiedName: String?,
-            attributes: [String: String] = [:]
-        ) {
-            depth += 1
-            if name == "schema" { schema = attributes["name"] ?? "" }
-            if name == "mnemonic" {
-                inMnemonic = true
-                mnemonic = ""
-                return
-            }
-            if name == "row" {
-                rowDepth = depth
-                columnIndex = 0
-                current = [:]
-                return
-            }
-            guard let rowDepth else { return }
-            var column: String?
-            if depth == rowDepth + 1 {
-                column = columnIndex < columns.count ? columns[columnIndex] : nil
-                columnIndex += 1
-            }
-            if let ref = attributes["ref"] {
-                if let column, let value = values[ref] { current[column] = value }
-                stack.append((nil, "", "", nil))
-                return
-            }
-            stack.append((attributes["id"], attributes["fmt"] ?? "", "", column))
-        }
-
-        func parser(_ parser: XMLParser, foundCharacters string: String) {
-            if inMnemonic {
-                mnemonic += string
-            } else if !stack.isEmpty {
-                stack[stack.count - 1].text += string
-            }
-        }
-
-        func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
-            defer { depth -= 1 }
-            if name == "mnemonic" {
-                inMnemonic = false
-                columns.append(mnemonic)
-                return
-            }
-            if name == "row" {
-                rowDepth = nil
-                rows.append(current)
-                return
-            }
-            guard rowDepth != nil, let element = stack.popLast() else { return }
-            let cell = Cell(display: element.fmt, raw: String(element.text.trimming(while: \.isWhitespace)))
-            if let id = element.id { values[id] = cell }
-            if let column = element.column { current[column] = cell }
-        }
-    }
+  }
 }
 
 public enum InstrumentsImportError: Error, Equatable, CustomStringConvertible {
-    case anchorMissing(String)
+  case anchorMissing(String)
 
-    public var description: String {
-        switch self {
-        case .anchorMissing(let detail): "Cannot align the Instruments recording with the trace: \(detail)"
-        }
+  public var description: String {
+    switch self {
+    case .anchorMissing(let detail):
+      "Cannot align the Instruments recording with the trace: \(detail)"
     }
+  }
 }
 
 /// Merges Instruments findings into a trace as events, aligned on a signpost interval
@@ -126,70 +135,73 @@ public enum InstrumentsImportError: Error, Equatable, CustomStringConvertible {
 /// The probe records an interval's begin right after emitting its signpost, so the two
 /// clocks are aligned to within the time between those calls.
 public enum InstrumentsImport {
-    public static func merge(
-        into trace: AnimationTrace,
-        signposts: [XCTraceSignpost],
-        tables: [XCTraceTable],
-        anchor: String,
-        occurrence: Int = 0,
-        process: String? = nil,
-        source: String
-    ) throws -> AnimationTrace {
-        let traceBegins = trace.events.filter { $0.name == anchor && $0.kind == .begin }
-        let recordedBegins = signposts.filter { $0.name == anchor && $0.eventType == "Begin" }.sorted {
-            $0.time < $1.time
+  public static func merge(
+    into trace: AnimationTrace,
+    signposts: [XCTraceSignpost],
+    tables: [XCTraceTable],
+    anchor: String,
+    occurrence: Int = 0,
+    process: String? = nil,
+    source: String
+  ) throws -> AnimationTrace {
+    let traceBegins = trace.events.filter { $0.name == anchor && $0.kind == .begin }
+    let recordedBegins = signposts.filter { $0.name == anchor && $0.eventType == "Begin" }.sorted {
+      $0.time < $1.time
+    }
+    guard traceBegins.indices.contains(occurrence) else {
+      throw InstrumentsImportError.anchorMissing("the trace has no \(anchor) begin #\(occurrence)")
+    }
+    guard recordedBegins.indices.contains(occurrence) else {
+      throw InstrumentsImportError.anchorMissing(
+        "the Instruments recording has no \(anchor) begin signpost #\(occurrence)"
+      )
+    }
+    let offset =
+      traceBegins[occurrence].time - Double(recordedBegins[occurrence].time) / 1_000_000_000
+    var merged = trace
+    var imported: [EventRecord] = []
+    // Rows outside the scenario would move the trace end and belong to other work.
+    let traceEnd = max(trace.frames.last?.time ?? 0, trace.events.last?.time ?? 0)
+    var outside = 0
+    for table in tables {
+      for row in table.rows {
+        guard let start = XCTraceTable.seconds(row["start"]) else { continue }
+        // Keep the app's rows when the table covers several processes.
+        // A row without a process cell cannot be attributed to the app.
+        if let process, row["process"]?.display.hasPrefix(process) != true { continue }
+        guard start + offset >= 0, start + offset <= traceEnd else {
+          outside += 1
+          continue
         }
-        guard traceBegins.indices.contains(occurrence) else {
-            throw InstrumentsImportError.anchorMissing("the trace has no \(anchor) begin #\(occurrence)")
-        }
-        guard recordedBegins.indices.contains(occurrence) else {
-            throw InstrumentsImportError.anchorMissing(
-                "the Instruments recording has no \(anchor) begin signpost #\(occurrence)"
-            )
-        }
-        let offset = traceBegins[occurrence].time - Double(recordedBegins[occurrence].time) / 1_000_000_000
-        var merged = trace
-        var imported: [EventRecord] = []
-        // Rows outside the scenario would move the trace end and belong to other work.
-        let traceEnd = max(trace.frames.last?.time ?? 0, trace.events.last?.time ?? 0)
-        var outside = 0
-        for table in tables {
-            for row in table.rows {
-                guard let start = XCTraceTable.seconds(row["start"]) else { continue }
-                // Keep the app's rows when the table covers several processes.
-                // A row without a process cell cannot be attributed to the app.
-                if let process, row["process"]?.display.hasPrefix(process) != true { continue }
-                guard start + offset >= 0, start + offset <= traceEnd else {
-                    outside += 1
-                    continue
-                }
-                var input = ["schema": table.schema]
-                for (key, cell) in row where key != "start" && key != "duration" { input[key] = cell.display }
-                imported.append(
-                    EventRecord(
-                        time: start + offset,
-                        name: "instruments.\(table.schema)",
-                        kind: .measure,
-                        input: input,
-                        duration: XCTraceTable.seconds(row["duration"])
-                    )
-                )
-            }
+        var input = ["schema": table.schema]
+        for (key, cell) in row where key != "start" && key != "duration" {
+          input[key] = cell.display
         }
         imported.append(
-            EventRecord(
-                time: traceBegins[occurrence].time,
-                name: "instruments.imported",
-                kind: .instant,
-                input: [
-                    "source": source, "anchor": anchor, "offset": "\(offset)",
-                    "tables": tables.map { "\($0.schema)=\($0.rows.count)" }.joined(separator: ","),
-                    "rowsOutsideTrace": "\(outside)",
-                ]
-            )
+          EventRecord(
+            time: start + offset,
+            name: "instruments.\(table.schema)",
+            kind: .measure,
+            input: input,
+            duration: XCTraceTable.seconds(row["duration"])
+          )
         )
-        merged.events = (merged.events + imported).sorted { $0.time < $1.time }
-        merged.artifacts.append(Artifact(kind: "instruments", path: source))
-        return merged
+      }
     }
+    imported.append(
+      EventRecord(
+        time: traceBegins[occurrence].time,
+        name: "instruments.imported",
+        kind: .instant,
+        input: [
+          "source": source, "anchor": anchor, "offset": "\(offset)",
+          "tables": tables.map { "\($0.schema)=\($0.rows.count)" }.joined(separator: ","),
+          "rowsOutsideTrace": "\(outside)",
+        ]
+      )
+    )
+    merged.events = (merged.events + imported).sorted { $0.time < $1.time }
+    merged.artifacts.append(Artifact(kind: "instruments", path: source))
+    return merged
+  }
 }

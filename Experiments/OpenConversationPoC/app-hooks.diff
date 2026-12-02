@@ -1,6 +1,13 @@
-diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatMessagesViewController.swift SidebarChatApp/ChatMessagesViewController.swift
---- /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatMessagesViewController.swift	2026-12-01 22:51:29
-+++ SidebarChatApp/ChatMessagesViewController.swift	2026-12-01 22:55:01
+Hooks for the open-conversation proof of concept (see NOTES.md in this folder).
+
+This patch was applied to a throwaway copy of SidebarChatApp at ea48a31, together with
+PoC.swift, to record presentation geometry, signposts and sizing events while opening a
+conversation. It was never committed to the app. Apply it to such a copy with
+`patch -p1 < app-hooks.diff`, then add PoC.swift to the app target.
+
+diff -u a/SidebarChatApp/ChatMessagesViewController.swift b/SidebarChatApp/ChatMessagesViewController.swift
+--- a/SidebarChatApp/ChatMessagesViewController.swift
++++ b/SidebarChatApp/ChatMessagesViewController.swift
 @@ -405,6 +405,8 @@
              sizingCell.updateSizingFont(compatibleWith: traitCollection)
              configure(sizingCell, for: message(at: indexPath))
@@ -10,9 +17,9 @@ diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/ani
          let size = sizingCell.contentView.systemLayoutSizeFitting(
              CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
              withHorizontalFittingPriority: .required,
-diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatSplitViewController.swift SidebarChatApp/ChatSplitViewController.swift
---- /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatSplitViewController.swift	2026-12-01 22:51:29
-+++ SidebarChatApp/ChatSplitViewController.swift	2026-12-01 22:55:01
+diff -u a/SidebarChatApp/ChatSplitViewController.swift b/SidebarChatApp/ChatSplitViewController.swift
+--- a/SidebarChatApp/ChatSplitViewController.swift
++++ b/SidebarChatApp/ChatSplitViewController.swift
 @@ -9,9 +9,9 @@
          detailConversationID.flatMap { messageSession.conversation(withID: $0)?.title }
      }
@@ -48,9 +55,9 @@ diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/ani
              self?.stopTitleAlignment()
              self?.updateScrollIndicator()
          }
-diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatTabViewController.swift SidebarChatApp/ChatTabViewController.swift
---- /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/ChatTabViewController.swift	2026-12-01 22:51:29
-+++ SidebarChatApp/ChatTabViewController.swift	2026-12-01 22:55:00
+diff -u a/SidebarChatApp/ChatTabViewController.swift b/SidebarChatApp/ChatTabViewController.swift
+--- a/SidebarChatApp/ChatTabViewController.swift
++++ b/SidebarChatApp/ChatTabViewController.swift
 @@ -2,7 +2,7 @@
  import UIKitCorePrivate
  
@@ -60,9 +67,9 @@ diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/ani
      private lazy var compactList = ChatListViewController(searchAtTop: true, messageSession: chat.messageSession)
      private let compactMessages = ChatMessagesViewController()
      private lazy var compactListPane = ChatInputPane(content: compactList)
-diff -u -x P /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/SceneDelegate.swift SidebarChatApp/SceneDelegate.swift
---- /Users/yazawa/Documents/GitHub/SidebarChatApp/.claude/worktrees/animation-testing-library-267ac5/SidebarChatApp/SceneDelegate.swift	2026-12-01 22:51:29
-+++ SidebarChatApp/SceneDelegate.swift	2026-12-01 22:55:01
+diff -u a/SidebarChatApp/SceneDelegate.swift b/SidebarChatApp/SceneDelegate.swift
+--- a/SidebarChatApp/SceneDelegate.swift
++++ b/SidebarChatApp/SceneDelegate.swift
 @@ -32,5 +32,6 @@
          window.rootViewController = ConversationTabBarController.makeDefault()
          self.window = window
