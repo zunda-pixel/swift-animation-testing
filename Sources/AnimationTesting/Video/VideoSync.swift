@@ -6,11 +6,15 @@ public struct VideoMarkerEdge: Codable, Sendable, Equatable {
   /// Presentation time of the first frame showing the new state.
   public var videoTime: Double
   public var frameIndex: Int
+  /// Time since the previous frame. The change happened somewhere in this interval, so it
+  /// bounds this edge's quantization error; `nil` for the first frame of a recording.
+  public var precedingInterval: Double?
 
-  public init(kind: Kind, videoTime: Double, frameIndex: Int) {
+  public init(kind: Kind, videoTime: Double, frameIndex: Int, precedingInterval: Double? = nil) {
     self.kind = kind
     self.videoTime = videoTime
     self.frameIndex = frameIndex
+    self.precedingInterval = precedingInterval
   }
 }
 
@@ -63,7 +67,9 @@ public enum VideoSyncEstimator {
     return VideoSyncRecord(
       videoPath: videoPath,
       offset: median,
-      errorBound: deviation + medianFrameInterval,
+      // Each edge is quantized by the interval before it, which a dropped frame lengthens.
+      errorBound: deviation
+        + max(medianFrameInterval, videoEdges.compactMap(\.precedingInterval).max() ?? 0),
       matchedEdges: videoEdges.count,
       videoFrameCount: frameCount,
       videoMedianFrameInterval: medianFrameInterval
@@ -79,7 +85,8 @@ public enum VideoSyncEstimator {
         VideoMarkerEdge(
           kind: frame.visible ? .appeared : .disappeared,
           videoTime: frame.videoTime,
-          frameIndex: index
+          frameIndex: index,
+          precedingInterval: index > 0 ? frame.videoTime - presence[index - 1].videoTime : nil
         )
       )
       previous = frame.visible

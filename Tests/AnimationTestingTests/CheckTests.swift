@@ -1084,3 +1084,22 @@ private func openTrace(
     #expect(result.framesInWindow == 2)
   }
 }
+
+@Suite struct FourteenthReviewTests {
+  @Test func treatsADurationlessMeasureBeforeTheWindowAsUnknown() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 60) { _ in [] }
+    builder.event("transition.open", .end, at: 0.2)
+    builder.event("instruments.hitches", .measure, at: 0.2)
+    let check = Check(
+      "quiet",
+      .quiescence(
+        Quiescence(
+          events: ["instruments.*"],
+          window: TimeWindow(from: .event("transition.open", .end, offset: 0.05), to: .traceEnd)
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+  }
+}

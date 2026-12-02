@@ -162,6 +162,24 @@ import Testing
     #expect(abs(sync.errorBound - (0.1 + 1.0 / 60)) < 1e-9)
   }
 
+  @Test func boundsErrorByTheLongestIntervalBeforeAnEdge() throws {
+    // 60 fps with the frame before the second edge dropped: that edge waited 50 ms.
+    var presence: [(videoTime: Double, visible: Bool)] = []
+    for frame in 0..<200 where frame != 9 && frame != 10 {
+      let time = Double(frame) / 60
+      presence.append((time, (time >= 0.0 && time < 0.15) || (time >= 2.6 && time < 2.75)))
+    }
+    let edges = VideoSyncEstimator.edges(presence: presence)
+    let sync = try VideoSyncEstimator.estimate(
+      markers: markers,
+      edges: edges,
+      videoPath: "v",
+      frameCount: presence.count,
+      medianFrameInterval: 1.0 / 60
+    )
+    #expect(sync.errorBound >= 3.0 / 60 - 1e-9)
+  }
+
   @Test func refusesMismatchedTransitions() {
     let edges = [VideoMarkerEdge(kind: .appeared, videoTime: 1, frameIndex: 60)]
     #expect(throws: VideoSyncError.edgeCountMismatch(markers: 4, edges: 1)) {

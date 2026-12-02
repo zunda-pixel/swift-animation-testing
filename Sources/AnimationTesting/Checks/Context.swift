@@ -865,10 +865,20 @@ struct Context {
     }
     var findings: [Finding] = []
     // Measured work that started before the window but was still running in it.
+    var unknownOverlap: Outcome?
     for measure in trace.events where measure.kind == .measure && measure.time < window.start {
-      guard spec.events.contains(where: { $0.matches(measure.name) }),
-        let duration = measure.duration, measure.time + duration > window.start
-      else { continue }
+      guard spec.events.contains(where: { $0.matches(measure.name) }) else { continue }
+      guard let duration = measure.duration else {
+        // Without a duration it may have run into the window.
+        if unknownOverlap == nil {
+          unknownOverlap = .inconclusive(
+            "\(measure.name) at \(format(measure.time)) s has no duration, so it may have run after settling.",
+            window: window
+          )
+        }
+        continue
+      }
+      guard measure.time + duration > window.start else { continue }
       findings.append(
         Finding(
           time: window.start,
@@ -1012,6 +1022,7 @@ struct Context {
       }
     }
     if let gap { return preservingFailures(findings, gap) }
+    if let unknownOverlap { return preservingFailures(findings, unknownOverlap) }
     if let tooFew { return preservingFailures(findings, tooFew) }
     let summary =
       findings.isEmpty
