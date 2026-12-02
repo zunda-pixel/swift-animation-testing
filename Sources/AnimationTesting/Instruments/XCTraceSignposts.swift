@@ -73,7 +73,8 @@ public enum XCTraceSignposts {
         var open: [String: XCTraceSignpost] = [:]
         var intervals: [XCTraceInterval] = []
         for signpost in signposts.sorted(by: { $0.time < $1.time }) {
-            let key = "\(signpost.subsystem)|\(signpost.name)|\(signpost.identifier)"
+            // Signpost identifiers are unique only within a process.
+            let key = "\(signpost.process)|\(signpost.subsystem)|\(signpost.name)|\(signpost.identifier)"
             if signpost.eventType == "Begin" {
                 open[key] = signpost
             } else if signpost.eventType == "End", let begin = open.removeValue(forKey: key) {

@@ -518,24 +518,33 @@ struct Context {
         }
         if !spec.elements.isEmpty {
             guard let frame = cadenceFrames.last(where: { $0.time <= time }) else {
-                return .inconclusive("No frame at or before \(format(time)) s.", window: (time, time))
+                return preservingFailures(
+                    findings,
+                    .inconclusive("No frame at or before \(format(time)) s.", window: (time, time))
+                )
             }
             let maximumAge = spec.maximumSampleAge ?? defaultMaximumSamplingGap
             guard time - frame.time <= maximumAge else {
-                return .inconclusive(
-                    "The latest sample is \(format((time - frame.time) * 1000, digits: 1)) ms before \(format(time)) s; geometry at that time was not observed (limit \(format(maximumAge * 1000, digits: 1)) ms).",
-                    window: (time, time),
-                    frames: 1
+                return preservingFailures(
+                    findings,
+                    .inconclusive(
+                        "The latest sample is \(format((time - frame.time) * 1000, digits: 1)) ms before \(format(time)) s; geometry at that time was not observed (limit \(format(maximumAge * 1000, digits: 1)) ms).",
+                        window: (time, time),
+                        frames: 1
+                    )
                 )
             }
             for expectation in spec.elements {
                 let observation = frame.observation(expectation.id)
                 // An unresolved element is not evidence of absence: it may be a tracking failure.
                 if observation?.status == .notFound || observation == nil {
-                    return .inconclusive(
-                        "\(expectation.id) could not be resolved at \(format(frame.time)) s.",
-                        window: (time, time),
-                        frames: 1
+                    return preservingFailures(
+                        findings,
+                        .inconclusive(
+                            "\(expectation.id) could not be resolved at \(format(frame.time)) s.",
+                            window: (time, time),
+                            frames: 1
+                        )
                     )
                 }
                 let visible = observation?.isVisible ?? false
@@ -554,10 +563,13 @@ struct Context {
                 if expectation.frame != nil, observation?.frame == nil {
                     // An expected frame needs observed geometry; a detached element has none.
                     guard observation?.status == .detached else {
-                        return .inconclusive(
-                            "\(expectation.id) had no geometry at \(format(frame.time)) s.",
-                            window: (time, time),
-                            frames: 1
+                        return preservingFailures(
+                            findings,
+                            .inconclusive(
+                                "\(expectation.id) had no geometry at \(format(frame.time)) s.",
+                                window: (time, time),
+                                frames: 1
+                            )
                         )
                     }
                     findings.append(
@@ -601,6 +613,16 @@ struct Context {
             frames: nil,
             findings: findings
         )
+    }
+
+    /// Keeps a confirmed failure when another part of the same check could not be judged.
+    func preservingFailures(_ findings: [Finding], _ unknown: Outcome) -> Outcome {
+        guard !findings.isEmpty else { return unknown }
+        var outcome = unknown
+        outcome.status = .fail
+        outcome.summary = "\(findings.count) confirmed mismatches; the rest could not be judged: \(unknown.summary)"
+        outcome.findings = findings
+        return outcome
     }
 
     private func describe(_ rect: Rect) -> String {
@@ -756,10 +778,13 @@ struct Context {
             let frames = frames(in: window)
             frameCount = frames.count
             guard frames.count >= spec.minimumFrames else {
-                return .inconclusive(
-                    "Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.",
-                    window: window,
-                    frames: frames.count
+                return preservingFailures(
+                    findings,
+                    .inconclusive(
+                        "Only \(frames.count) frames in the window; \(spec.minimumFrames) needed.",
+                        window: window,
+                        frames: frames.count
+                    )
                 )
             }
             if let outcome = unobserved(
@@ -768,7 +793,7 @@ struct Context {
                 leading: spec.maximumLeadingGap,
                 frames: frames.count
             ) {
-                return outcome
+                return preservingFailures(findings, outcome)
             }
             var reference: [String: Rect] = [:]
             var reported = Set<String>()
@@ -877,7 +902,19 @@ struct Context {
         }
         var findings: [Finding] = []
         var longest = 0.0
-        for (previous, current) in zip(frames, frames.dropFirst()) {
+        // The interval that crosses the window end counts too; without a later frame it is unknown.
+        var intervals = Array(zip(frames, frames.dropFirst()))
+        if let last = frames.last, window.end - last.time > spec.maximumInterval {
+            guard let next = all.first(where: { $0.time > window.end }) else {
+                return .inconclusive(
+                    "No display-link callback for the last \(format((window.end - last.time) * 1000, digits: 1)) ms of the window, and the trace ends before the next one.",
+                    window: window,
+                    frames: frames.count
+                )
+            }
+            intervals.append((last, next))
+        }
+        for (previous, current) in intervals {
             let interval = current.time - previous.time
             longest = max(longest, interval)
             if interval > spec.maximumInterval {

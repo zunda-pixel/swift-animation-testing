@@ -56,6 +56,8 @@
         private var nextCommitRequests: [(label: String, completion: @MainActor (Int) -> Void)] = []
         /// Increments on each start, so callbacks scheduled by an earlier run can be ignored.
         private var runNumber = 0
+        /// Markers on screen, removed when a new run starts so the recording shows its first edge.
+        private var markerViews: [UIView] = []
 
         public init(scenario: ScenarioRecord, configuration: Configuration) {
             self.scenario = scenario
@@ -93,6 +95,8 @@
             guard !isRunning else { return }
             // Each run starts a new timeline; nothing from an earlier run may carry over.
             runNumber += 1
+            for view in markerViews { view.removeFromSuperview() }
+            markerViews = []
             frames = []
             events = []
             gaps = []
@@ -133,6 +137,7 @@
             let size = configuration.markerSize
             let frame = CGRect(x: 0, y: window.bounds.height - size, width: size, height: size)
             let marker = UIView(frame: frame)
+            markerViews.append(marker)
             marker.backgroundColor = UIColor(red: 1, green: 0, blue: 1, alpha: 1)
             marker.isUserInteractionEnabled = false
             marker.accessibilityElementsHidden = true
@@ -144,6 +149,7 @@
             )
             DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
                 marker.removeFromSuperview()
+                self?.markerViews.removeAll { $0 === marker }
                 // A marker from an earlier run must not touch the current run's records.
                 guard let self, runNumber == run, markers.indices.contains(index) else { return }
                 markers[index].hiddenTime = now

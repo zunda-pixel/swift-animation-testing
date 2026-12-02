@@ -324,7 +324,8 @@ private func openTrace(
         builder.event("transition.open", .begin, at: 0)
         builder.event("transition.open", .end, at: 0.5)
         builder.addFrames(count: 10) { _ in [] }
-        builder.addFrames(from: 0.3, count: 10) { _ in [] }
+        // Frames continue past the window end, so only the 150 ms stall is out of bounds.
+        builder.addFrames(from: 0.3, count: 15) { _ in [] }
         let check = Check("stall", .callbackGaps(CallbackGaps(window: openWindow, maximumInterval: 0.05)))
         let result = Evaluator.evaluate(check, on: builder.build())
         #expect(result.status == .fail)
@@ -562,5 +563,90 @@ private func openTrace(
             .finalState(FinalState(at: .traceEnd, state: ["selected": "none"], stableFor: 0.5))
         )
         #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+    }
+}
+
+@Suite struct SixthReviewTests {
+    private let open = TimeWindow(from: .event("transition.open", .begin), to: .event("transition.open", .end))
+
+    @Test func failsWhenCallbacksStopBeforeTheWindowEnds() {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .begin, at: 0.0)
+        builder.event("transition.open", .end, at: 0.5)
+        builder.addFrames(count: 4) { _ in [] }
+        builder.addFrames(from: 0.7, count: 4) { _ in [] }
+        let check = Check("gaps", .callbackGaps(CallbackGaps(window: open, maximumInterval: 0.05)))
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+    }
+
+    @Test func isInconclusiveWhenTheTraceEndsWithoutCallbacks() {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .begin, at: 0.0)
+        builder.event("transition.open", .end, at: 0.5)
+        builder.addFrames(count: 4) { _ in [] }
+        let check = Check("gaps", .callbackGaps(CallbackGaps(window: open, maximumInterval: 0.05)))
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+    }
+
+    @Test func keepsQuiescenceFailuresWhenGeometryIsMissing() {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .end, at: 0.0)
+        builder.event("message.size", .measure, at: 0.1, input: ["id": "0"], duration: 0.001)
+        builder.addFrames(count: 1) { _ in [observed("title", x: 400)] }
+        let check = Check(
+            "quiet",
+            .quiescence(
+                Quiescence(
+                    events: ["message.*"],
+                    stillElements: "title",
+                    window: TimeWindow(from: .event("transition.open", .end), to: .traceEnd)
+                )
+            )
+        )
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+    }
+
+    @Test func keepsStateMismatchesWhenGeometryIsUnavailable() {
+        var builder = TraceBuilder()
+        builder.addFrames(count: 5) { _ in [ElementObservation(id: "title", status: .notFound)] }
+        builder.event("state", .state, at: 0.0, input: ["selected": "Alex"])
+        let check = Check(
+            "final",
+            .finalState(
+                FinalState(
+                    at: .traceEnd,
+                    state: ["selected": "none"],
+                    elements: [ElementExpectation(id: "title", visible: false)]
+                )
+            )
+        )
+        let result = Evaluator.evaluate(check, on: builder.build())
+        #expect(result.status == .fail)
+        #expect(result.findings.first?.elementID == "selected")
+    }
+}
+
+@Suite struct SignpostPairingTests {
+    @Test func pairsIntervalsWithinEachProcess() {
+        func signpost(_ time: UInt64, _ type: String, _ process: String) -> XCTraceSignpost {
+            XCTraceSignpost(
+                time: time,
+                eventType: type,
+                identifier: "1",
+                name: "transition.open",
+                subsystem: "s",
+                category: "c",
+                message: "",
+                process: process
+            )
+        }
+        let rows = [
+            signpost(0, "Begin", "App (1)"),
+            signpost(10, "Begin", "Extension (2)"),
+            signpost(20, "End", "App (1)"),
+            signpost(50, "End", "Extension (2)"),
+        ]
+        let durations = XCTraceSignposts.intervals(rows).map(\.duration).sorted()
+        #expect(durations == [20, 40])
     }
 }
