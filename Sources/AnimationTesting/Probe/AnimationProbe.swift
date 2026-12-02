@@ -70,6 +70,9 @@
     /// The current run's number, or `nil` between runs.
     var currentRun: Int? { isRunning ? runNumber : nil }
 
+    /// The run that work set up now belongs to: the current run, or the next one between runs.
+    var runForNewWork: Int { isRunning ? runNumber : runNumber + 1 }
+
     /// Runs `handler` once when the current run finishes, so pending work can stop.
     func onRunEnd(_ handler: @escaping @MainActor () -> Void) {
       guard isRunning else { return handler() }

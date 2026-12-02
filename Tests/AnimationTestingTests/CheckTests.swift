@@ -1302,3 +1302,64 @@ private func openTrace(
     #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
   }
 }
+
+@Suite struct TwentyFirstReviewTests {
+  @Test func failsQuiescenceWhenAnElementAttachesAfterSettling() {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .end, at: 0.0)
+    builder.addFrames(count: 30) { time in
+      [time < 0.1 ? ElementObservation(id: "title", status: .detached) : observed("title", x: 400)]
+    }
+    let check = Check(
+      "still",
+      .quiescence(
+        Quiescence(
+          stillElements: "title",
+          window: TimeWindow(from: .event("transition.open", .end), to: .traceEnd)
+        )
+      )
+    )
+    let result = Evaluator.evaluate(check, on: builder.build())
+    #expect(result.status == .fail)
+    #expect(result.findings.first?.actual == "detached, then attached")
+  }
+}
+
+@Suite struct VideoMarkerRegionTests {
+  private let marker = Rect(x: 0, y: 629, width: 40, height: 669 - 629)
+  private let window = Size(width: 951, height: 669)
+
+  @Test func ignoresMagentaOutsideTheMarker() throws {
+    let region = try #require(
+      VideoMarkerRegion(marker: marker, window: window, videoWidth: 2853, videoHeight: 2007)
+    )
+    let magenta: (red: UInt8, green: UInt8, blue: UInt8) = (255, 0, 255)
+    let white: (red: UInt8, green: UInt8, blue: UInt8) = (255, 255, 255)
+    // Magenta UI everywhere except the marker's rectangle.
+    let elsewhere = region.showsMarker { x, y in
+      x >= region.x && x < region.x + region.width && y >= region.y
+        && y < region.y + region.height ? white : magenta
+    }
+    #expect(!elsewhere)
+    let shown = region.showsMarker { x, y in
+      x >= region.x && x < region.x + region.width && y >= region.y
+        && y < region.y + region.height ? magenta : white
+    }
+    #expect(shown)
+  }
+
+  @Test func locatesTheMarkerInARotatedRecording() {
+    // A landscape window recorded on a portrait display: its bottom-left corner appears at
+    // the video's bottom-right.
+    let candidates = VideoMarkerRegion.candidates(
+      marker: marker,
+      window: window,
+      videoWidth: 2008,
+      videoHeight: 2854
+    )
+    #expect(candidates.map(\.rotation) == [.clockwise, .counterclockwise])
+    let counterclockwise = candidates.first { $0.rotation == .counterclockwise }
+    #expect((counterclockwise?.x ?? 0) > 1800)
+    #expect((counterclockwise?.y ?? 0) > 2700)
+  }
+}

@@ -18,11 +18,19 @@
 
     public func start(_ animator: UIViewPropertyAnimator, name: String) {
       record(animator, name: name, kind: "start")
-      if let driver = claims.removeValue(forKey: name) {
+      if let driver = currentClaim(name) {
         driver.take(animator)
       } else {
         animator.startAnimation()
       }
+    }
+
+    /// Removes and returns the claim on `name` if it belongs to the probe's current run.
+    /// A claim from a run that ended without starting the animator is dropped, so it cannot
+    /// drive an animator in a later run.
+    private func currentClaim(_ name: String) -> PropertyAnimatorDriver? {
+      guard let driver = claims.removeValue(forKey: name) else { return nil }
+      return driver.claimIsCurrent ? driver : nil
     }
 
     /// Registers an animator that production code already started, such as one from
@@ -30,7 +38,7 @@
     /// A claiming driver takes it over in the same run-loop turn, before the first frame renders.
     public func adopt(_ animator: UIViewPropertyAnimator, name: String) {
       record(animator, name: name, kind: "adopt")
-      claims.removeValue(forKey: name)?.take(animator)
+      currentClaim(name)?.take(animator)
     }
 
     private func record(_ animator: UIViewPropertyAnimator, name: String, kind: String) {
@@ -41,13 +49,15 @@
           "registration": kind,
           "duration": "\(animator.duration)",
           "scrubsLinearly": "\(animator.scrubsLinearly)",
-          "driven": "\(claims[name] != nil)",
+          "driven": "\(claims[name]?.claimIsCurrent == true)",
         ]
       )
     }
 
     /// Hands the next animator started with `name` to `driver`.
+    /// The claim lasts for the probe's current run, or for its next run when made between runs.
     public func claim(_ name: String, by driver: PropertyAnimatorDriver) {
+      driver.markClaimed()
       claims[name] = driver
     }
   }
@@ -98,6 +108,13 @@
     private var scrubbing = false
 
     private var inRun: Bool { run != nil && probe.currentRun == run }
+    private var claimedRun: Int?
+
+    var claimIsCurrent: Bool { claimedRun != nil && probe.currentRun == claimedRun }
+
+    func markClaimed() {
+      claimedRun = probe.runForNewWork
+    }
 
     public init(
       name: String,

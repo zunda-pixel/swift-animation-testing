@@ -1045,7 +1045,15 @@ struct Context {
       var reference: [String: Rect] = [:]
       var reported = Set<String>()
       var lostTracking: (id: String, time: Double)?
+      // Elements detached before they were first seen; attaching later is entering the window.
+      var detachedBeforeSeen = Set<String>()
       for frame in frames {
+        for observation in frame.observations
+        where selector.matches(observation.id) && observation.status == .detached
+          && reference[observation.id] == nil
+        {
+          detachedBeforeSeen.insert(observation.id)
+        }
         // A matching element that cannot be resolved before it is first seen is untracked too.
         if lostTracking == nil,
           let unresolved = frame.observations.first(where: {
@@ -1080,6 +1088,19 @@ struct Context {
           guard let rect = observation.frame else { continue }
           guard let base = reference[observation.id] else {
             reference[observation.id] = rect
+            if detachedBeforeSeen.contains(observation.id), !reported.contains(observation.id) {
+              reported.insert(observation.id)
+              findings.append(
+                Finding(
+                  time: frame.time,
+                  frameIndex: frame.index,
+                  elementID: observation.id,
+                  expected: "in the window throughout",
+                  actual: "detached, then attached",
+                  message: "\(observation.id) entered the window after the transition settled."
+                )
+              )
+            }
             continue
           }
           let moved = max(

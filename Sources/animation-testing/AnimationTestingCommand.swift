@@ -102,7 +102,14 @@
     func run() async throws {
       try await reportingDataErrors {
         var trace = try AnimationTrace.read(from: URL(fileURLWithPath: self.trace))
-        let recording = try await VideoMarkerReader.read(URL(fileURLWithPath: video))
+        guard let marker = trace.syncMarkers.first else {
+          throw CLIError.data("The trace has no sync markers to find in the video.")
+        }
+        let recording = try await VideoMarkerReader.read(
+          URL(fileURLWithPath: video),
+          marker: marker.frame,
+          window: trace.environment.windowSize
+        )
         let record = try VideoSyncEstimator.estimate(
           markers: trace.syncMarkers,
           edges: VideoSyncEstimator.edges(presence: recording.presence),

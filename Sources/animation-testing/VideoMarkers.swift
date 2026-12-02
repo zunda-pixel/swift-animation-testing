@@ -12,12 +12,11 @@
       var medianFrameInterval: Double
     }
 
-    /// A frame shows the marker when enough sampled pixels are saturated magenta.
-    static func read(
-      _ url: URL,
-      minimumPixels: Int = 40,
-      stride step: Int = 6
-    ) async throws -> Result {
+    /// A frame shows the marker when most of the marker's own rectangle is saturated magenta.
+    /// `marker` and `window` are in window points; the video must show the whole window,
+    /// possibly rotated. Each rotation that fits the video is checked, and the one that
+    /// shows the marker in the most frames is used.
+    static func read(_ url: URL, marker: Rect, window: Size) async throws -> Result {
       let asset = AVURLAsset(url: url)
       guard let track = try await asset.loadTracks(withMediaType: .video).first else {
         throw CLIError.data("No video track in \(url.path)")
@@ -29,44 +28,58 @@
       )
       let provider = reader.outputProvider(for: output)
       try reader.start()
-      var presence: [(Double, Bool)] = []
+      var times: [Double] = []
+      var visible: [[Bool]] = []
+      var regions: [VideoMarkerRegion]?
       while let sample = try await provider.next() {
-        let measurement = sample.withUnsafeSampleBuffer { buffer -> (Double, Int)? in
+        let measurement = try sample.withUnsafeSampleBuffer { buffer -> (Double, [Bool])? in
           let time = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
           guard let image = CMSampleBufferGetImageBuffer(buffer) else { return nil }
-          return (time, countMarkerPixels(image, step: step))
+          if regions == nil {
+            regions = VideoMarkerRegion.candidates(
+              marker: marker,
+              window: window,
+              videoWidth: CVPixelBufferGetWidth(image),
+              videoHeight: CVPixelBufferGetHeight(image)
+            )
+          }
+          guard let regions, !regions.isEmpty else {
+            throw CLIError.data(
+              "The video's shape does not match the window, so the sync marker cannot be located."
+            )
+          }
+          return (time, regions.map { showsMarker(image, region: $0) })
         }
-        if let (time, count) = measurement {
-          presence.append((time, count >= minimumPixels))
+        if let (time, shown) = measurement {
+          times.append(time)
+          visible.append(shown)
         }
       }
-      let intervals = zip(presence, presence.dropFirst()).map { $1.0 - $0.0 }.sorted()
+      let count = regions?.count ?? 0
+      let best = (0..<count).max { a, b in
+        visible.count { $0[a] } < visible.count { $0[b] }
+      }
+      let presence = zip(times, visible).map { time, shown in
+        (videoTime: time, visible: best.map { shown[$0] } ?? false)
+      }
+      let intervals = zip(times, times.dropFirst()).map { $1 - $0 }.sorted()
       return Result(
-        presence: presence.map { (videoTime: $0.0, visible: $0.1) },
+        presence: presence,
         medianFrameInterval: intervals.isEmpty ? 0 : intervals[intervals.count / 2]
       )
     }
 
-    private static func countMarkerPixels(_ image: CVPixelBuffer, step: Int) -> Int {
+    private static func showsMarker(_ image: CVPixelBuffer, region: VideoMarkerRegion) -> Bool {
       CVPixelBufferLockBaseAddress(image, .readOnly)
       defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
-      guard let base = unsafe CVPixelBufferGetBaseAddress(image) else { return 0 }
-      let width = CVPixelBufferGetWidth(image)
-      let height = CVPixelBufferGetHeight(image)
+      guard let base = unsafe CVPixelBufferGetBaseAddress(image) else { return false }
       let rowBytes = CVPixelBufferGetBytesPerRow(image)
       let pixels = unsafe base.assumingMemoryBound(to: UInt8.self)
-      var count = 0
-      for y in Swift.stride(from: 0, to: height, by: step) {
-        for x in Swift.stride(from: 0, to: width, by: step) {
-          let offset = y * rowBytes + x * 4
-          // BGRA: magenta has high blue and red with low green.
-          let blue = unsafe pixels[offset]
-          let green = unsafe pixels[offset + 1]
-          let red = unsafe pixels[offset + 2]
-          if red > 220, blue > 220, green < 40 { count += 1 }
-        }
+      return region.showsMarker { x, y in
+        // BGRA.
+        let offset = y * rowBytes + x * 4
+        return unsafe (red: pixels[offset + 2], green: pixels[offset + 1], blue: pixels[offset])
       }
-      return count
     }
   }
 #else

@@ -94,3 +94,102 @@ public enum VideoSyncEstimator {
     return edges
   }
 }
+
+/// Where the sync marker appears in a recording, and whether a frame shows it.
+///
+/// Only the marker's own rectangle is inspected, so magenta elsewhere in the app's UI
+/// cannot be mistaken for the marker.
+public struct VideoMarkerRegion: Sendable, Equatable {
+  /// How the window appears in the video. Screen recordings keep the display's native
+  /// orientation, so a landscape window can appear rotated.
+  public enum Rotation: Sendable, CaseIterable {
+    case none, clockwise, upsideDown, counterclockwise
+  }
+
+  public var x: Int
+  public var y: Int
+  public var width: Int
+  public var height: Int
+  public var rotation: Rotation
+
+  /// The marker rectangle, given in window points, in a video frame of `videoWidth` ×
+  /// `videoHeight` pixels that shows the whole window turned by `rotation`.
+  public init?(
+    marker: Rect,
+    window: Size,
+    videoWidth: Int,
+    videoHeight: Int,
+    rotation: Rotation = .none
+  ) {
+    guard window.width > 0, window.height > 0, videoWidth > 0, videoHeight > 0 else {
+      return nil
+    }
+    // Normalized window coordinates, turned into normalized video coordinates.
+    let u0 = marker.x / window.width
+    let u1 = (marker.x + marker.width) / window.width
+    let v0 = marker.y / window.height
+    let v1 = (marker.y + marker.height) / window.height
+    let (left, top, right, bottom): (Double, Double, Double, Double) =
+      switch rotation {
+      case .none: (u0, v0, u1, v1)
+      case .clockwise: (1 - v1, u0, 1 - v0, u1)
+      case .upsideDown: (1 - u1, 1 - v1, 1 - u0, 1 - v0)
+      case .counterclockwise: (v0, 1 - u1, v1, 1 - u0)
+      }
+    let minX = max(0, Int((left * Double(videoWidth)).rounded(.up)))
+    let minY = max(0, Int((top * Double(videoHeight)).rounded(.up)))
+    let maxX = min(videoWidth, Int((right * Double(videoWidth)).rounded(.down)))
+    let maxY = min(videoHeight, Int((bottom * Double(videoHeight)).rounded(.down)))
+    guard maxX > minX, maxY > minY else { return nil }
+    self.x = minX
+    self.y = minY
+    self.width = maxX - minX
+    self.height = maxY - minY
+    self.rotation = rotation
+  }
+
+  /// The regions for each rotation whose shape fits the video, within 5 %.
+  public static func candidates(
+    marker: Rect,
+    window: Size,
+    videoWidth: Int,
+    videoHeight: Int
+  ) -> [VideoMarkerRegion] {
+    guard window.width > 0, window.height > 0, videoHeight > 0 else { return [] }
+    let video = Double(videoWidth) / Double(videoHeight)
+    let upright = window.width / window.height
+    func fits(_ aspect: Double) -> Bool { abs(video / aspect - 1) < 0.05 }
+    return Rotation.allCases.compactMap { rotation in
+      let turned = rotation == .clockwise || rotation == .counterclockwise
+      guard fits(turned ? 1 / upright : upright) else { return nil }
+      return VideoMarkerRegion(
+        marker: marker,
+        window: window,
+        videoWidth: videoWidth,
+        videoHeight: videoHeight,
+        rotation: rotation
+      )
+    }
+  }
+
+  /// Whether most sampled pixels in the middle of the region are saturated magenta.
+  /// The edges are skipped, since scaling blends them with the surrounding UI.
+  public func showsMarker(
+    samplesPerSide: Int = 8,
+    pixel: (_ x: Int, _ y: Int) -> (red: UInt8, green: UInt8, blue: UInt8)
+  ) -> Bool {
+    let inset = 0.2
+    var matching = 0
+    var total = 0
+    for row in 0..<samplesPerSide {
+      for column in 0..<samplesPerSide {
+        let fx = inset + (1 - 2 * inset) * (Double(column) + 0.5) / Double(samplesPerSide)
+        let fy = inset + (1 - 2 * inset) * (Double(row) + 0.5) / Double(samplesPerSide)
+        let color = pixel(x + Int(fx * Double(width)), y + Int(fy * Double(height)))
+        total += 1
+        if color.red > 220, color.blue > 220, color.green < 40 { matching += 1 }
+      }
+    }
+    return matching * 2 > total
+  }
+}
