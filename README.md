@@ -233,7 +233,8 @@ See `Experiments/OpenConversationPoC/NOTES.md` for the proof of concept these ch
 
 ## Performance runs
 
-Keep geometry sampling out of performance runs (`samplesGeometry: false`). Run them on a fixed
+Keep geometry sampling out of performance runs (`samplesGeometry: false`). Those runs record
+events and display-link callback times only, with no geometry, state snapshots or after-commit work. Run them on a fixed
 physical device in Release, with the same warm-up, initial state and iteration count, and keep
 the device, OS, thermal state and power state from the trace with each result. Do not compare
 simulator runs with device baselines, or Slow Animations runs with normal-speed runs. Derive
@@ -248,7 +249,8 @@ indentation, one argument per line when a call or declaration wraps):
 swift format --in-place --recursive Package.swift Sources Tests Experiments
 ```
 
-CI runs `swift format lint -r -p -s .` on every pull request (`.github/workflows/ci.yml`).
+CI runs `swift format lint -r -p -s .` and, on the `xcode-27` runner, `scripts/check-toolchain.sh` and
+`swift test` on every pull request (`.github/workflows/ci.yml`).
 
 ```sh
 scripts/check-toolchain.sh

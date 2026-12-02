@@ -15,3 +15,14 @@ jobs:
         with:
           persist-credentials: false
       - run: swift format lint -r -p -s .
+  test:
+    name: Swift test
+    # The package needs macOS and Xcode 27.3 or later; the library uses os and QuartzCore,
+    # so it does not build in the Linux container.
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolchain.sh
+      - run: swift test

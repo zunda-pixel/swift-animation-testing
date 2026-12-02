@@ -13,7 +13,8 @@
   @MainActor
   public final class AnimationProbe: InstrumentationSink {
     public struct Configuration: Sendable {
-      /// `false` records events only, for performance runs.
+      /// `false` records events and display-link callback times only, for performance runs:
+      /// no geometry, no state snapshots and no after-commit work on the main thread.
       public var samplesGeometry: Bool
       public var buildConfiguration: String
       public var markerSize: CGFloat
@@ -127,6 +128,9 @@
       )
       link.add(to: .main, forMode: .common)
       self.link = link
+      // Event-only runs keep the display link for callback times alone; they install no
+      // after-commit observer, read no geometry and query no state.
+      guard configuration.samplesGeometry else { return }
       // Core Animation commits in a before-waiting observer at order 2,000,000.
       let observer = CFRunLoopObserverCreateWithHandler(
         nil,
@@ -194,7 +198,9 @@
         origin: clockOrigin,
         runKind: configuration.samplesGeometry ? .functional : .performance,
         sampling: SamplingRecord(
-          phase: "after-commit (run loop before-waiting, order 2000001)",
+          phase: configuration.samplesGeometry
+            ? "after-commit (run loop before-waiting, order 2000001)"
+            : "display-link callback times only (event-only run)",
           frameSource: "CADisplayLink callback on the main run loop; not a displayed-frame count",
           geometrySource: configuration.samplesGeometry
             ? "CALayer.presentation() converted to the window's presentation layer" : "none",
@@ -225,6 +231,18 @@
         )
       }
       lastLinkTime = time
+      guard configuration.samplesGeometry else {
+        // Only the callback time, so main-thread stalls stay measurable in performance runs.
+        frames.append(
+          FrameRecord(
+            index: frames.count,
+            time: time,
+            targetTime: link.targetTimestamp - clockOrigin,
+            observations: []
+          )
+        )
+        return
+      }
       pending = (time, link.targetTimestamp - clockOrigin)
     }
 
