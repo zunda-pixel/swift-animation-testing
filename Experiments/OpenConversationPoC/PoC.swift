@@ -60,7 +60,10 @@ final class PoC: NSObject {
         markers.append(["name": name, "added": CACurrentMediaTime(), "nextFrameTarget": link?.targetTimestamp ?? 0])
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             view.removeFromSuperview()
-            self.markers.append(["name": name + ".removed", "added": CACurrentMediaTime(), "nextFrameTarget": self.link?.targetTimestamp ?? 0])
+            self.markers.append([
+                "name": name + ".removed", "added": CACurrentMediaTime(),
+                "nextFrameTarget": self.link?.targetTimestamp ?? 0,
+            ])
         }
     }
 
@@ -72,7 +75,12 @@ final class PoC: NSObject {
         sample(phase: "link", timestamp: link.timestamp)
         pendingTimestamp = link.timestamp
         if observer == nil {
-            let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { _, _ in
+            let observer = CFRunLoopObserverCreateWithHandler(
+                nil,
+                CFRunLoopActivity.beforeWaiting.rawValue,
+                true,
+                2_000_001
+            ) { _, _ in
                 MainActor.assumeIsolated {
                     guard let t = PoC.shared.pendingTimestamp else { return }
                     PoC.shared.pendingTimestamp = nil
@@ -89,15 +97,29 @@ final class PoC: NSObject {
         guard sampling, let window, let chat, let windowLayer = window.layer.presentation() else { return }
         func record(_ id: String, _ view: UIView?) {
             guard let view, view.window != nil else {
-                samples.append(["id": id, "t": timestamp, "phase": phase, "missing": true]); return
+                samples.append(["id": id, "t": timestamp, "phase": phase, "missing": true])
+                return
             }
             let layer = view.layer.presentation() ?? view.layer
             let rect = layer.convert(layer.bounds, to: windowLayer)
             var opacity = Float(1)
             var cursor: CALayer? = layer
-            while let current = cursor { opacity *= current.opacity; cursor = current.superlayer }
-            samples.append(["id": id, "t": timestamp, "phase": phase, "now": CACurrentMediaTime(), "x": rect.minX, "y": rect.minY, "w": rect.width, "h": rect.height,
-                            "alpha": opacity, "fromPresentation": view.layer.presentation() != nil])
+            while let current = cursor {
+                opacity *= current.opacity
+                cursor = current.superlayer
+            }
+            samples.append([
+                "id": id,
+                "t": timestamp,
+                "phase": phase,
+                "now": CACurrentMediaTime(),
+                "x": rect.minX,
+                "y": rect.minY,
+                "w": rect.width,
+                "h": rect.height,
+                "alpha": opacity,
+                "fromPresentation": view.layer.presentation() != nil,
+            ])
         }
         record("pane.list", chat.list.view)
         record("pane.detailRoot", chat.detailNavigation?.topViewController?.view)
@@ -119,7 +141,11 @@ final class PoC: NSObject {
 
     func begin(_ name: String) {
         guard active else { return }
-        intervals[name] = signposter.beginAnimationInterval("transition", id: signposter.makeSignpostID(), "\(name, privacy: .public)")
+        intervals[name] = signposter.beginAnimationInterval(
+            "transition",
+            id: signposter.makeSignpostID(),
+            "\(name, privacy: .public)"
+        )
         events.append(["name": name, "kind": "begin", "t": CACurrentMediaTime()])
     }
 
@@ -132,7 +158,9 @@ final class PoC: NSObject {
     func event(_ name: String, _ input: [String: String], duration: Double) {
         guard active else { return }
         signposter.emitEvent("measure", "\(name, privacy: .public) \(input["item"] ?? "", privacy: .public)")
-        events.append(["name": name, "kind": "instant", "t": CACurrentMediaTime(), "input": input, "duration": duration])
+        events.append([
+            "name": name, "kind": "instant", "t": CACurrentMediaTime(), "input": input, "duration": duration,
+        ])
     }
 
     private func finish() {
@@ -142,9 +170,15 @@ final class PoC: NSObject {
         let costs = samplingCost.sorted()
         let output: [String: Any] = [
             "sampling": sampling, "frames": frames, "samples": samples, "events": events, "markers": markers,
-            "samplingCost": ["count": costs.count, "total": costs.reduce(0, +), "p50": costs.isEmpty ? 0 : costs[costs.count / 2], "max": costs.last ?? 0],
-            "screen": ["w": window?.bounds.width ?? 0, "h": window?.bounds.height ?? 0, "scale": window?.traitCollection.displayScale ?? 0],
-            "maximumFPS": window?.windowScene?.screen.maximumFramesPerSecond ?? 0
+            "samplingCost": [
+                "count": costs.count, "total": costs.reduce(0, +), "p50": costs.isEmpty ? 0 : costs[costs.count / 2],
+                "max": costs.last ?? 0,
+            ],
+            "screen": [
+                "w": window?.bounds.width ?? 0, "h": window?.bounds.height ?? 0,
+                "scale": window?.traitCollection.displayScale ?? 0,
+            ],
+            "maximumFPS": window?.windowScene?.screen.maximumFramesPerSecond ?? 0,
         ]
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("poc-trace.json")
         let data = try! JSONSerialization.data(withJSONObject: output, options: [.prettyPrinted])

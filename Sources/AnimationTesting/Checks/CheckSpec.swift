@@ -30,7 +30,7 @@ public struct Check: Codable, Sendable, Equatable {
         id = try container.decode(String.self, forKey: .id)
         required = try container.decodeIfPresent(Bool.self, forKey: .required) ?? true
         requirements = try container.decodeIfPresent(Requirements.self, forKey: .requirements) ?? .init()
-        let type = try container.decode(String.self, forKey: .type)
+        let type = try container.decode(CheckType.self, forKey: .type)
         kind = try CheckKind(type: type, decoder: decoder)
     }
 
@@ -60,8 +60,11 @@ public struct Requirements: Codable, Sendable, Equatable {
     public var precondition: EventSequence?
 
     public init(
-        device: Device = .any, slowAnimations: SlowAnimations = .any,
-        runKind: RunKind? = nil, maximumVideoSyncError: Double? = nil, precondition: EventSequence? = nil
+        device: Device = .any,
+        slowAnimations: SlowAnimations = .any,
+        runKind: RunKind? = nil,
+        maximumVideoSyncError: Double? = nil,
+        precondition: EventSequence? = nil
     ) {
         self.device = device
         self.slowAnimations = slowAnimations
@@ -80,6 +83,21 @@ public struct Requirements: Codable, Sendable, Equatable {
     }
 }
 
+/// The `type` value that identifies a check in suite JSON. An unknown value fails decoding.
+public enum CheckType: String, Codable, Sendable, CaseIterable {
+    case relativePosition
+    case continuity
+    case visibility
+    case noOverlap
+    case finalState
+    case eventBudget
+    case quiescence
+    case callbackGaps
+    case intervalDuration
+    case scrubProgress
+    case eventSequence
+}
+
 public enum CheckKind: Sendable, Equatable {
     case relativePosition(RelativePosition)
     case continuity(Continuity)
@@ -93,53 +111,51 @@ public enum CheckKind: Sendable, Equatable {
     case scrubProgress(ScrubProgress)
     case eventSequence(EventSequence)
 
-    var type: String {
+    public var type: CheckType {
         switch self {
-        case .relativePosition: "relativePosition"
-        case .continuity: "continuity"
-        case .visibility: "visibility"
-        case .noOverlap: "noOverlap"
-        case .finalState: "finalState"
-        case .eventBudget: "eventBudget"
-        case .quiescence: "quiescence"
-        case .callbackGaps: "callbackGaps"
-        case .intervalDuration: "intervalDuration"
-        case .scrubProgress: "scrubProgress"
-        case .eventSequence: "eventSequence"
+        case .relativePosition: .relativePosition
+        case .continuity: .continuity
+        case .visibility: .visibility
+        case .noOverlap: .noOverlap
+        case .finalState: .finalState
+        case .eventBudget: .eventBudget
+        case .quiescence: .quiescence
+        case .callbackGaps: .callbackGaps
+        case .intervalDuration: .intervalDuration
+        case .scrubProgress: .scrubProgress
+        case .eventSequence: .eventSequence
         }
     }
 
-    init(type: String, decoder: any Decoder) throws {
+    init(type: CheckType, decoder: any Decoder) throws {
         switch type {
-        case "relativePosition": self = try .relativePosition(.init(from: decoder))
-        case "continuity": self = try .continuity(.init(from: decoder))
-        case "visibility": self = try .visibility(.init(from: decoder))
-        case "noOverlap": self = try .noOverlap(.init(from: decoder))
-        case "finalState": self = try .finalState(.init(from: decoder))
-        case "eventBudget": self = try .eventBudget(.init(from: decoder))
-        case "quiescence": self = try .quiescence(.init(from: decoder))
-        case "callbackGaps": self = try .callbackGaps(.init(from: decoder))
-        case "intervalDuration": self = try .intervalDuration(.init(from: decoder))
-        case "scrubProgress": self = try .scrubProgress(.init(from: decoder))
-        case "eventSequence": self = try .eventSequence(.init(from: decoder))
-        default:
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown check type \(type)"))
+        case .relativePosition: self = try .relativePosition(.init(from: decoder))
+        case .continuity: self = try .continuity(.init(from: decoder))
+        case .visibility: self = try .visibility(.init(from: decoder))
+        case .noOverlap: self = try .noOverlap(.init(from: decoder))
+        case .finalState: self = try .finalState(.init(from: decoder))
+        case .eventBudget: self = try .eventBudget(.init(from: decoder))
+        case .quiescence: self = try .quiescence(.init(from: decoder))
+        case .callbackGaps: self = try .callbackGaps(.init(from: decoder))
+        case .intervalDuration: self = try .intervalDuration(.init(from: decoder))
+        case .scrubProgress: self = try .scrubProgress(.init(from: decoder))
+        case .eventSequence: self = try .eventSequence(.init(from: decoder))
         }
     }
 
     func encodePayload(to encoder: any Encoder) throws {
         switch self {
-        case let .relativePosition(value): try value.encode(to: encoder)
-        case let .continuity(value): try value.encode(to: encoder)
-        case let .visibility(value): try value.encode(to: encoder)
-        case let .noOverlap(value): try value.encode(to: encoder)
-        case let .finalState(value): try value.encode(to: encoder)
-        case let .eventBudget(value): try value.encode(to: encoder)
-        case let .quiescence(value): try value.encode(to: encoder)
-        case let .callbackGaps(value): try value.encode(to: encoder)
-        case let .intervalDuration(value): try value.encode(to: encoder)
-        case let .scrubProgress(value): try value.encode(to: encoder)
-        case let .eventSequence(value): try value.encode(to: encoder)
+        case .relativePosition(let value): try value.encode(to: encoder)
+        case .continuity(let value): try value.encode(to: encoder)
+        case .visibility(let value): try value.encode(to: encoder)
+        case .noOverlap(let value): try value.encode(to: encoder)
+        case .finalState(let value): try value.encode(to: encoder)
+        case .eventBudget(let value): try value.encode(to: encoder)
+        case .quiescence(let value): try value.encode(to: encoder)
+        case .callbackGaps(let value): try value.encode(to: encoder)
+        case .intervalDuration(let value): try value.encode(to: encoder)
+        case .scrubProgress(let value): try value.encode(to: encoder)
+        case .eventSequence(let value): try value.encode(to: encoder)
         }
     }
 }
@@ -157,7 +173,13 @@ public struct TimeAnchor: Codable, Sendable, Equatable {
     public var occurrence: Int
     public var offset: Double
 
-    public init(reference: Reference, event: String? = nil, kind: EventRecord.Kind? = nil, occurrence: Int = 0, offset: Double = 0) {
+    public init(
+        reference: Reference,
+        event: String? = nil,
+        kind: EventRecord.Kind? = nil,
+        occurrence: Int = 0,
+        offset: Double = 0
+    ) {
         self.reference = reference
         self.event = event
         self.kind = kind
@@ -168,7 +190,12 @@ public struct TimeAnchor: Codable, Sendable, Equatable {
     public static let traceStart = TimeAnchor(reference: .traceStart)
     public static let traceEnd = TimeAnchor(reference: .traceEnd)
 
-    public static func event(_ name: String, _ kind: EventRecord.Kind? = nil, occurrence: Int = 0, offset: Double = 0) -> TimeAnchor {
+    public static func event(
+        _ name: String,
+        _ kind: EventRecord.Kind? = nil,
+        occurrence: Int = 0,
+        offset: Double = 0
+    ) -> TimeAnchor {
         TimeAnchor(reference: .event, event: name, kind: kind, occurrence: occurrence, offset: offset)
     }
 
@@ -297,9 +324,15 @@ public struct RelativePosition: Codable, Sendable, Equatable {
     public var maximumLeadingGap: Double?
 
     public init(
-        subject: String, _ subjectEdge: Edge, reference: String, _ referenceEdge: Edge,
-        expected: Expected = .final, tolerance: Double, window: TimeWindow,
-        minimumCoverage: Double = 0.9, minimumFrames: Int = 3
+        subject: String,
+        _ subjectEdge: Edge,
+        reference: String,
+        _ referenceEdge: Edge,
+        expected: Expected = .final,
+        tolerance: Double,
+        window: TimeWindow,
+        minimumCoverage: Double = 0.9,
+        minimumFrames: Int = 3
     ) {
         self.subject = subject
         self.subjectEdge = subjectEdge
@@ -335,8 +368,13 @@ public struct Continuity: Codable, Sendable, Equatable {
     public var maximumLeadingGap: Double?
 
     public init(
-        elements: ElementSelector, edge: Edge, maximumSpeed: Double, allowance: Double,
-        window: TimeWindow, minimumCoverage: Double = 0.9, minimumFrames: Int = 3
+        elements: ElementSelector,
+        edge: Edge,
+        maximumSpeed: Double,
+        allowance: Double,
+        window: TimeWindow,
+        minimumCoverage: Double = 0.9,
+        minimumFrames: Int = 3
     ) {
         self.elements = elements
         self.edge = edge
@@ -373,9 +411,14 @@ public struct Visibility: Codable, Sendable, Equatable {
     public var maximumLeadingGap: Double?
 
     public init(
-        elements: ElementSelector, window: TimeWindow, minimumOpacity: Double = 0.99,
-        container: String? = nil, containerAxes: Axes = .both, tolerance: Double = 0.5,
-        maximumNotFoundFraction: Double = 0.1, minimumFrames: Int = 3
+        elements: ElementSelector,
+        window: TimeWindow,
+        minimumOpacity: Double = 0.99,
+        container: String? = nil,
+        containerAxes: Axes = .both,
+        tolerance: Double = 0.5,
+        maximumNotFoundFraction: Double = 0.1,
+        minimumFrames: Int = 3
     ) {
         self.elements = elements
         self.window = window
@@ -438,7 +481,13 @@ public struct FinalState: Codable, Sendable, Equatable {
     /// ``defaultMaximumSamplingGap``.
     public var maximumSampleAge: Double?
 
-    public init(at: TimeAnchor, stateEvent: String = "state", state: [String: String] = [:], elements: [ElementExpectation] = [], stableFor: Double = 0) {
+    public init(
+        at: TimeAnchor,
+        stateEvent: String = "state",
+        state: [String: String] = [:],
+        elements: [ElementExpectation] = [],
+        stableFor: Double = 0
+    ) {
         self.at = at
         self.stateEvent = stateEvent
         self.state = state
@@ -461,8 +510,13 @@ public struct EventBudget: Codable, Sendable, Equatable {
     public var minimumCount: Int
 
     public init(
-        name: ElementSelector, window: TimeWindow, maximumCount: Int? = nil, maximumTotalDuration: Double? = nil,
-        identityKeys: [String]? = nil, maximumDuplicates: Int? = nil, minimumCount: Int = 0
+        name: ElementSelector,
+        window: TimeWindow,
+        maximumCount: Int? = nil,
+        maximumTotalDuration: Double? = nil,
+        identityKeys: [String]? = nil,
+        maximumDuplicates: Int? = nil,
+        minimumCount: Int = 0
     ) {
         self.name = name
         self.window = window
@@ -490,7 +544,13 @@ public struct Quiescence: Codable, Sendable, Equatable {
     /// starts delays the first sample, so it is judged separately from interior gaps.
     public var maximumLeadingGap: Double?
 
-    public init(events: [ElementSelector] = [], stillElements: ElementSelector? = nil, tolerance: Double = 0.5, window: TimeWindow, minimumFrames: Int = 3) {
+    public init(
+        events: [ElementSelector] = [],
+        stillElements: ElementSelector? = nil,
+        tolerance: Double = 0.5,
+        window: TimeWindow,
+        minimumFrames: Int = 3
+    ) {
         self.events = events
         self.stillElements = stillElements
         self.tolerance = tolerance
@@ -509,7 +569,12 @@ public struct CallbackGaps: Codable, Sendable, Equatable {
     public var includesPrecedingInterval: Bool?
     public var minimumFrames: Int
 
-    public init(window: TimeWindow, maximumInterval: Double, includesPrecedingInterval: Bool = false, minimumFrames: Int = 3) {
+    public init(
+        window: TimeWindow,
+        maximumInterval: Double,
+        includesPrecedingInterval: Bool = false,
+        minimumFrames: Int = 3
+    ) {
         self.window = window
         self.maximumInterval = maximumInterval
         self.includesPrecedingInterval = includesPrecedingInterval
@@ -535,8 +600,14 @@ public struct ScrubProgress: Codable, Sendable, Equatable {
     public var curve: [Double]
     public var tolerance: Double
 
-    public init(animator: String, element: String, edge: Edge, samplePoint: SamplePoint = .nextCommit,
-                curve: [Double] = ScrubProgress.easeInOut, tolerance: Double) {
+    public init(
+        animator: String,
+        element: String,
+        edge: Edge,
+        samplePoint: SamplePoint = .nextCommit,
+        curve: [Double] = ScrubProgress.easeInOut,
+        tolerance: Double
+    ) {
         self.animator = animator
         self.element = element
         self.edge = edge

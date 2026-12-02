@@ -4,7 +4,11 @@ import Testing
 
 private let openWindow = TimeWindow(from: .event("transition.open", .begin), to: .event("transition.open", .end))
 
-private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: (Double) -> Bool = { _ in true }) -> TraceBuilder {
+private func openTrace(
+    titleLag: Double = 0,
+    jumpAt: Double? = nil,
+    titleFound: (Double) -> Bool = { _ in true }
+) -> TraceBuilder {
     var builder = TraceBuilder()
     builder.event("transition.open", .begin, at: 0.1, id: 1)
     builder.event("transition.open", .end, at: 0.4, id: 1)
@@ -28,9 +32,20 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
 }
 
 @Suite struct RelativePositionTests {
-    let check = Check("title-follows-pane", .relativePosition(RelativePosition(
-        subject: "title", .minX, reference: "divider", .minX, expected: .value(20), tolerance: 2, window: openWindow
-    )))
+    let check = Check(
+        "title-follows-pane",
+        .relativePosition(
+            RelativePosition(
+                subject: "title",
+                .minX,
+                reference: "divider",
+                .minX,
+                expected: .value(20),
+                tolerance: 2,
+                window: openWindow
+            )
+        )
+    )
 
     @Test func passesWhenTheTitleMovesWithThePane() {
         let report = Evaluator.evaluate(CheckSuite(id: "s", checks: [check]), on: openTrace().build())
@@ -56,7 +71,9 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         var builder = TraceBuilder()
         builder.event("transition.open", .begin, at: 0.1)
         builder.event("transition.open", .end, at: 0.4)
-        let title = { (time: Double) in [observed("title", x: paneX(time) + 20, y: 38), observed("divider", x: paneX(time), width: 1)] }
+        let title = { (time: Double) in
+            [observed("title", x: paneX(time) + 20, y: 38), observed("divider", x: paneX(time), width: 1)]
+        }
         builder.addFrames(count: 12, title)
         // 150 ms without samples in the middle of the open.
         builder.addFrames(from: 0.35, count: 10, title)
@@ -67,11 +84,13 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         var builder = TraceBuilder()
         builder.event("transition.open", .begin, at: 0.1)
         builder.event("transition.open", .end, at: 0.4)
-        let title = { (time: Double) in [observed("title", x: paneX(time) + 20, y: 38), observed("divider", x: paneX(time), width: 1)] }
+        let title = { (time: Double) in
+            [observed("title", x: paneX(time) + 20, y: 38), observed("divider", x: paneX(time), width: 1)]
+        }
         builder.addFrames(count: 5, title)
         // The first sample in the open arrives 70 ms after it begins.
         builder.addFrames(from: 0.17, count: 20, title)
-        guard case let .relativePosition(spec) = check.kind else { return }
+        guard case .relativePosition(let spec) = check.kind else { return }
         #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
         let tolerant = Check("title", .relativePosition(spec.sampling(leadingGap: 0.1)))
         #expect(Evaluator.evaluate(tolerant, on: builder.build()).status == .pass)
@@ -87,9 +106,18 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
 }
 
 @Suite struct ContinuityTests {
-    let check = Check("messages-steady", .continuity(Continuity(
-        elements: "message.*", edge: .minY, maximumSpeed: 120, allowance: 1, window: openWindow
-    )))
+    let check = Check(
+        "messages-steady",
+        .continuity(
+            Continuity(
+                elements: "message.*",
+                edge: .minY,
+                maximumSpeed: 120,
+                allowance: 1,
+                window: openWindow
+            )
+        )
+    )
 
     @Test func passesWhenMessagesOnlyMoveHorizontally() {
         #expect(Evaluator.evaluate(check, on: openTrace().build()).status == .pass)
@@ -110,7 +138,12 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
             let y = 300 + 6 * exp(-6 * time) * cos(18 * time)
             return [observed("bubble", x: 10, y: y)]
         }
-        let check = Check("spring", .continuity(Continuity(elements: "bubble", edge: .minY, maximumSpeed: 150, allowance: 0.5, window: .wholeTrace)))
+        let check = Check(
+            "spring",
+            .continuity(
+                Continuity(elements: "bubble", edge: .minY, maximumSpeed: 150, allowance: 0.5, window: .wholeTrace)
+            )
+        )
         #expect(Evaluator.evaluate(check, on: builder.build()).status == .pass)
     }
 
@@ -119,7 +152,14 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         builder.addFrames(count: 5) { time in [observed("bubble", x: 0, y: time * 100)] }
         // A 250 ms stall during steady 100 pt/s motion is not a jump.
         builder.addFrames(from: 0.32, count: 5) { time in [observed("bubble", x: 0, y: time * 100)] }
-        var continuity = Continuity(elements: "bubble", edge: .minY, maximumSpeed: 120, allowance: 0.5, window: .wholeTrace, minimumCoverage: 0)
+        var continuity = Continuity(
+            elements: "bubble",
+            edge: .minY,
+            maximumSpeed: 120,
+            allowance: 0.5,
+            window: .wholeTrace,
+            minimumCoverage: 0
+        )
         continuity.maximumSamplingGap = 0.3
         #expect(Evaluator.evaluate(Check("stall", .continuity(continuity)), on: builder.build()).status == .pass)
     }
@@ -128,7 +168,19 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         var builder = TraceBuilder()
         builder.addFrames(count: 5) { time in [observed("bubble", x: 0, y: time * 100)] }
         builder.addFrames(from: 0.32, count: 5) { time in [observed("bubble", x: 0, y: time * 100)] }
-        let check = Check("stall", .continuity(Continuity(elements: "bubble", edge: .minY, maximumSpeed: 120, allowance: 0.5, window: .wholeTrace, minimumCoverage: 0)))
+        let check = Check(
+            "stall",
+            .continuity(
+                Continuity(
+                    elements: "bubble",
+                    edge: .minY,
+                    maximumSpeed: 120,
+                    allowance: 0.5,
+                    window: .wholeTrace,
+                    minimumCoverage: 0
+                )
+            )
+        )
         let result = Evaluator.evaluate(check, on: builder.build())
         #expect(result.status == .inconclusive)
         #expect(result.summary.contains("not observed"))
@@ -148,7 +200,10 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         builder.addFrames(count: 20) { time in
             [observed("pane", x: 400, width: 551, height: 669), observed("bubble", x: time > 0.2 ? 380 : 420, y: 100)]
         }
-        let check = Check("clipped", .visibility(Visibility(elements: "bubble", window: .wholeTrace, container: "pane")))
+        let check = Check(
+            "clipped",
+            .visibility(Visibility(elements: "bubble", window: .wholeTrace, container: "pane"))
+        )
         let result = Evaluator.evaluate(check, on: builder.build())
         #expect(result.status == .fail)
         #expect(result.findings.first?.message.contains("clipped") == true)
@@ -166,7 +221,10 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
     @Test func detectsOverlappingBubbles() {
         var builder = TraceBuilder()
         builder.addFrames(count: 10) { time in
-            [observed("message.0", x: 20, y: 500, height: 44), observed("message.1", x: 20, y: time > 0.1 ? 480 : 440, height: 44)]
+            [
+                observed("message.0", x: 20, y: 500, height: 44),
+                observed("message.1", x: 20, y: time > 0.1 ? 480 : 440, height: 44),
+            ]
         }
         let check = Check("overlap", .noOverlap(NoOverlap(elements: "message.*", window: .wholeTrace)))
         #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
@@ -198,10 +256,22 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         builder.addFrames(count: 30) { _ in [] }
         for pass in 0..<2 {
             for item in 0..<5 {
-                builder.event("message.size", .measure, at: 0.1 + Double(pass) * 0.2 + Double(item) * 0.001, input: ["id": "\(item)", "width": "431"], duration: 0.0001)
+                builder.event(
+                    "message.size",
+                    .measure,
+                    at: 0.1 + Double(pass) * 0.2 + Double(item) * 0.001,
+                    input: ["id": "\(item)", "width": "431"],
+                    duration: 0.0001
+                )
             }
         }
-        let budget = EventBudget(name: "message.size", window: .wholeTrace, identityKeys: ["id", "width"], maximumDuplicates: 0, minimumCount: 1)
+        let budget = EventBudget(
+            name: "message.size",
+            window: .wholeTrace,
+            identityKeys: ["id", "width"],
+            maximumDuplicates: 0,
+            minimumCount: 1
+        )
         let result = Evaluator.evaluate(Check("sizing", .eventBudget(budget)), on: builder.build())
         #expect(result.status == .fail)
         #expect(result.findings.count == 5)
@@ -211,9 +281,21 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         var builder = TraceBuilder()
         builder.addFrames(count: 30) { _ in [] }
         for (pass, width) in ["431", "551"].enumerated() {
-            builder.event("message.size", .measure, at: 0.1 + Double(pass) * 0.2, input: ["id": "0", "width": width], duration: 0.0001)
+            builder.event(
+                "message.size",
+                .measure,
+                at: 0.1 + Double(pass) * 0.2,
+                input: ["id": "0", "width": width],
+                duration: 0.0001
+            )
         }
-        let budget = EventBudget(name: "message.size", window: .wholeTrace, identityKeys: ["id", "width"], maximumDuplicates: 0, minimumCount: 1)
+        let budget = EventBudget(
+            name: "message.size",
+            window: .wholeTrace,
+            identityKeys: ["id", "width"],
+            maximumDuplicates: 0,
+            minimumCount: 1
+        )
         #expect(Evaluator.evaluate(Check("sizing", .eventBudget(budget)), on: builder.build()).status == .pass)
     }
 
@@ -260,7 +342,11 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
 
 @Suite struct RequirementTests {
     @Test func physicalDeviceChecksAreUnsupportedOnTheSimulator() {
-        let check = Check("hitches", requirements: Requirements(device: .physical), .callbackGaps(CallbackGaps(window: .wholeTrace, maximumInterval: 0.05)))
+        let check = Check(
+            "hitches",
+            requirements: Requirements(device: .physical),
+            .callbackGaps(CallbackGaps(window: .wholeTrace, maximumInterval: 0.05))
+        )
         let report = Evaluator.evaluate(CheckSuite(id: "s", checks: [check]), on: openTrace().build())
         #expect(report.status == .unsupported)
         #expect(report.exitCode == 2)
@@ -269,7 +355,11 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
     @Test func unknownSlowAnimationsStateIsInconclusive() {
         var builder = openTrace()
         builder.slowAnimations = SlowAnimationsRecord(state: .unknown, measuredSpeed: nil, method: "test")
-        let check = Check("speed", requirements: Requirements(slowAnimations: .disabled), .intervalDuration(IntervalDuration(name: "transition.open", maximum: 1)))
+        let check = Check(
+            "speed",
+            requirements: Requirements(slowAnimations: .disabled),
+            .intervalDuration(IntervalDuration(name: "transition.open", maximum: 1))
+        )
         #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
     }
 
@@ -281,7 +371,11 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
     }
 
     @Test func optionalChecksDoNotDecideTheSuite() {
-        let failing = Check("fast", required: false, .intervalDuration(IntervalDuration(name: "transition.open", maximum: 0.01)))
+        let failing = Check(
+            "fast",
+            required: false,
+            .intervalDuration(IntervalDuration(name: "transition.open", maximum: 0.01))
+        )
         let passing = Check("slow", .intervalDuration(IntervalDuration(name: "transition.open", maximum: 1)))
         let report = Evaluator.evaluate(CheckSuite(id: "s", checks: [failing, passing]), on: openTrace().build())
         #expect(report.status == .pass)
@@ -289,7 +383,11 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
     }
 
     @Test func requiresVideoAlignmentWhenAsked() {
-        let check = Check("video", requirements: Requirements(maximumVideoSyncError: 0.02), .intervalDuration(IntervalDuration(name: "transition.open", maximum: 1)))
+        let check = Check(
+            "video",
+            requirements: Requirements(maximumVideoSyncError: 0.02),
+            .intervalDuration(IntervalDuration(name: "transition.open", maximum: 1))
+        )
         #expect(Evaluator.evaluate(check, on: openTrace().build()).status == .inconclusive)
     }
 }
@@ -303,8 +401,11 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         let precondition = EventSequence([
             .init("transition.open"), .init("state", ["orientation": "portrait"]), .init("transition.open"),
         ])
-        let check = Check("kept", requirements: Requirements(precondition: precondition),
-                          .finalState(FinalState(at: .traceEnd, state: ["orientation": "landscape"])))
+        let check = Check(
+            "kept",
+            requirements: Requirements(precondition: precondition),
+            .finalState(FinalState(at: .traceEnd, state: ["orientation": "landscape"]))
+        )
         let result = Evaluator.evaluate(check, on: builder.build())
         #expect(result.status == .inconclusive)
         #expect(result.summary.contains("precondition"))
@@ -317,10 +418,20 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         builder.event("transition.open", .begin, at: 0.0)
         builder.event("transition.open", .end, at: 0.4)
         builder.addFrames(count: 13) { _ in [observed("title", x: 20), observed("divider", x: 0, width: 1)] }
-        let check = Check("title", .relativePosition(RelativePosition(
-            subject: "title", .minX, reference: "divider", .minX, expected: .value(20), tolerance: 1,
-            window: TimeWindow(from: .event("transition.open", .begin), to: .event("transition.open", .end))
-        )))
+        let check = Check(
+            "title",
+            .relativePosition(
+                RelativePosition(
+                    subject: "title",
+                    .minX,
+                    reference: "divider",
+                    .minX,
+                    expected: .value(20),
+                    tolerance: 1,
+                    window: TimeWindow(from: .event("transition.open", .begin), to: .event("transition.open", .end))
+                )
+            )
+        )
         // Samples stop at 0.2 s in a window that ends at 0.4 s.
         let result = Evaluator.evaluate(check, on: builder.build())
         #expect(result.status == .inconclusive)
@@ -331,7 +442,10 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         var builder = TraceBuilder()
         builder.addFrames(count: 6) { _ in [observed("title", x: 400)] }
         builder.event("state", .state, at: 1.0, input: ["selected": "Alex"])
-        let check = Check("final", .finalState(FinalState(at: .traceEnd, elements: [ElementExpectation(id: "title", visible: true)])))
+        let check = Check(
+            "final",
+            .finalState(FinalState(at: .traceEnd, elements: [ElementExpectation(id: "title", visible: true)]))
+        )
         #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
     }
 
@@ -341,11 +455,79 @@ private func openTrace(titleLag: Double = 0, jumpAt: Double? = nil, titleFound: 
         builder.event("transition.open", .end, at: 0.2, id: 1)
         builder.event("relayout", .begin, at: 0.15, id: 2)
         builder.event("relayout", .end, at: 0.4, id: 2)
-        let check = Check("quiet", .quiescence(Quiescence(
-            events: ["relayout"], window: TimeWindow(from: .event("transition.open", .end, offset: 0.05), to: .traceEnd)
-        )))
+        let check = Check(
+            "quiet",
+            .quiescence(
+                Quiescence(
+                    events: ["relayout"],
+                    window: TimeWindow(from: .event("transition.open", .end, offset: 0.05), to: .traceEnd)
+                )
+            )
+        )
         let result = Evaluator.evaluate(check, on: builder.build())
         #expect(result.status == .fail)
         #expect(result.findings.first?.actual.contains("ended at 0.4") == true)
+    }
+}
+
+@Suite struct FourthReviewTests {
+    @Test func countsIntervalTimeAgainstADurationBudget() {
+        var builder = TraceBuilder()
+        builder.addFrames(count: 70) { _ in [] }
+        builder.event("relayout", .begin, at: 0.1, id: 4)
+        builder.event("relayout", .end, at: 1.1, id: 4)
+        let budget = EventBudget(name: "relayout", window: .wholeTrace, maximumTotalDuration: 0.1)
+        let result = Evaluator.evaluate(Check("budget", .eventBudget(budget)), on: builder.build())
+        #expect(result.status == .fail)
+        #expect(result.findings.first?.actual.hasPrefix("1000") == true)
+    }
+
+    @Test func isInconclusiveForAnIntervalThatNeverEnds() {
+        var builder = TraceBuilder()
+        builder.addFrames(count: 10) { _ in [] }
+        builder.event("relayout", .begin, at: 0.05, id: 4)
+        let budget = EventBudget(name: "relayout", window: .wholeTrace, maximumTotalDuration: 0.1)
+        #expect(Evaluator.evaluate(Check("budget", .eventBudget(budget)), on: builder.build()).status == .inconclusive)
+    }
+
+    @Test func isInconclusiveWhenTrackingIsLostAfterSettling() {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .end, at: 0.0)
+        builder.addFrames(count: 30) { time in
+            [time < 0.1 ? observed("title", x: 400) : ElementObservation(id: "title", status: .notFound)]
+        }
+        let check = Check(
+            "still",
+            .quiescence(
+                Quiescence(
+                    stillElements: "title",
+                    window: TimeWindow(from: .event("transition.open", .end), to: .traceEnd)
+                )
+            )
+        )
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+    }
+
+    @Test func failsWhenAnElementLeavesTheWindowAfterSettling() {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .end, at: 0.0)
+        builder.addFrames(count: 30) { time in
+            [time < 0.1 ? observed("title", x: 400) : ElementObservation(id: "title", status: .detached)]
+        }
+        let check = Check(
+            "still",
+            .quiescence(
+                Quiescence(
+                    stillElements: "title",
+                    window: TimeWindow(from: .event("transition.open", .end), to: .traceEnd)
+                )
+            )
+        )
+        #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
+    }
+
+    @Test func rejectsAnUnknownCheckType() {
+        let json = Data(#"{"id": "s", "checks": [{"id": "x", "type": "teleport"}]}"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(CheckSuite.self, from: json) }
     }
 }

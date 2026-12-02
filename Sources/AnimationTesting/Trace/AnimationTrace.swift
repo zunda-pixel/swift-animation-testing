@@ -94,7 +94,7 @@ public enum Observed<Value: Codable & Sendable & Equatable>: Codable, Sendable, 
     case unknown(reason: String)
 
     public var value: Value? {
-        if case let .value(value) = self { return value }
+        if case .value(let value) = self { return value }
         return nil
     }
 }
@@ -121,11 +121,25 @@ public struct EnvironmentRecord: Codable, Sendable, Equatable {
     public var notes: [String: String]
 
     public init(
-        appBundleID: String, appVersion: String, appBuild: String, buildConfiguration: String,
-        osName: String, osVersion: String, deviceModel: String, isSimulator: Bool,
-        screenSize: Size, windowSize: Size, displayScale: Double, maximumFramesPerSecond: Int,
-        appearance: String, contentSizeCategory: String, slowAnimations: SlowAnimationsRecord,
-        thermalState: String, lowPowerMode: Bool, batteryState: String, notes: [String: String] = [:]
+        appBundleID: String,
+        appVersion: String,
+        appBuild: String,
+        buildConfiguration: String,
+        osName: String,
+        osVersion: String,
+        deviceModel: String,
+        isSimulator: Bool,
+        screenSize: Size,
+        windowSize: Size,
+        displayScale: Double,
+        maximumFramesPerSecond: Int,
+        appearance: String,
+        contentSizeCategory: String,
+        slowAnimations: SlowAnimationsRecord,
+        thermalState: String,
+        lowPowerMode: Bool,
+        batteryState: String,
+        notes: [String: String] = [:]
     ) {
         self.appBundleID = appBundleID
         self.appVersion = appVersion
@@ -179,8 +193,13 @@ public struct SamplingRecord: Codable, Sendable, Equatable {
     public var costPerFrameMax: Double?
 
     public init(
-        phase: String, frameSource: String, geometrySource: String, coordinateSpace: String,
-        trackedElements: [String], costPerFrameMedian: Double? = nil, costPerFrameMax: Double? = nil
+        phase: String,
+        frameSource: String,
+        geometrySource: String,
+        coordinateSpace: String,
+        trackedElements: [String],
+        costPerFrameMedian: Double? = nil,
+        costPerFrameMax: Double? = nil
     ) {
         self.phase = phase
         self.frameSource = frameSource
@@ -223,8 +242,10 @@ public struct Rect: Codable, Sendable, Equatable, Hashable {
     public var midY: Double { y + height / 2 }
 
     public func intersection(_ other: Rect) -> Rect? {
-        let x0 = max(minX, other.minX), x1 = min(maxX, other.maxX)
-        let y0 = max(minY, other.minY), y1 = min(maxY, other.maxY)
+        let x0 = max(minX, other.minX)
+        let x1 = min(maxX, other.maxX)
+        let y0 = max(minY, other.minY)
+        let y1 = min(maxY, other.maxY)
         guard x1 > x0, y1 > y0 else { return nil }
         return Rect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
@@ -241,7 +262,8 @@ public struct FrameRecord: Codable, Sendable, Equatable {
     /// Labeled samples are not display-link frames.
     public var label: String?
 
-    public init(index: Int, time: Double, targetTime: Double, observations: [ElementObservation], label: String? = nil) {
+    public init(index: Int, time: Double, targetTime: Double, observations: [ElementObservation], label: String? = nil)
+    {
         self.index = index
         self.time = time
         self.targetTime = targetTime
@@ -274,8 +296,12 @@ public struct ElementObservation: Codable, Sendable, Equatable {
     public var fromPresentation: Bool?
 
     public init(
-        id: String, status: Status, frame: Rect? = nil, opacity: Double? = nil,
-        isHidden: Bool? = nil, fromPresentation: Bool? = nil
+        id: String,
+        status: Status,
+        frame: Rect? = nil,
+        opacity: Double? = nil,
+        isHidden: Bool? = nil,
+        fromPresentation: Bool? = nil
     ) {
         self.id = id
         self.status = status
@@ -310,8 +336,12 @@ public struct EventRecord: Codable, Sendable, Equatable {
     public var duration: Double?
 
     public init(
-        time: Double, name: String, kind: Kind, intervalID: UInt64? = nil,
-        input: [String: String] = [:], duration: Double? = nil
+        time: Double,
+        name: String,
+        kind: Kind,
+        intervalID: UInt64? = nil,
+        input: [String: String] = [:],
+        duration: Double? = nil
     ) {
         self.time = time
         self.name = name
@@ -368,8 +398,12 @@ public struct VideoSyncRecord: Codable, Sendable, Equatable {
     public var videoMedianFrameInterval: Double
 
     public init(
-        videoPath: String, offset: Double, errorBound: Double, matchedEdges: Int,
-        videoFrameCount: Int, videoMedianFrameInterval: Double
+        videoPath: String,
+        offset: Double,
+        errorBound: Double,
+        matchedEdges: Int,
+        videoFrameCount: Int,
+        videoMedianFrameInterval: Double
     ) {
         self.videoPath = videoPath
         self.offset = offset

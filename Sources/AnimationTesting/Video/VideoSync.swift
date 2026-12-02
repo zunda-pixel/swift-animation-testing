@@ -20,9 +20,9 @@ public enum VideoSyncError: Error, Equatable, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case let .edgeCountMismatch(markers, edges):
+        case .edgeCountMismatch(let markers, let edges):
             "The trace has \(markers) marker transitions but the video has \(edges). The recording may have started late or stopped early."
-        case let .notEnoughEdges(count):
+        case .notEnoughEdges(let count):
             "Only \(count) marker transitions were found; at least 2 are needed to estimate alignment error."
         }
     }
@@ -36,7 +36,11 @@ public enum VideoSyncEstimator {
     /// offset from that median, plus one video frame, because a transition can land
     /// anywhere within the frame that first shows it.
     public static func estimate(
-        markers: [SyncMarker], edges: [VideoMarkerEdge], videoPath: String, frameCount: Int, medianFrameInterval: Double
+        markers: [SyncMarker],
+        edges: [VideoMarkerEdge],
+        videoPath: String,
+        frameCount: Int,
+        medianFrameInterval: Double
     ) throws -> VideoSyncRecord {
         var traceEdges: [(VideoMarkerEdge.Kind, Double)] = []
         for marker in markers.sorted(by: { $0.shownTime < $1.shownTime }) {
@@ -45,18 +49,24 @@ public enum VideoSyncEstimator {
         }
         let videoEdges = edges.sorted { $0.videoTime < $1.videoTime }
         guard traceEdges.count == videoEdges.count,
-              zip(traceEdges, videoEdges).allSatisfy({ $0.0 == $1.kind }) else {
+            zip(traceEdges, videoEdges).allSatisfy({ $0.0 == $1.kind })
+        else {
             throw VideoSyncError.edgeCountMismatch(markers: traceEdges.count, edges: videoEdges.count)
         }
         guard videoEdges.count >= 2 else { throw VideoSyncError.notEnoughEdges(videoEdges.count) }
         let offsets = zip(traceEdges, videoEdges).map { $0.1 - $1.videoTime }.sorted()
-        let median = offsets.count.isMultiple(of: 2)
+        let median =
+            offsets.count.isMultiple(of: 2)
             ? (offsets[offsets.count / 2 - 1] + offsets[offsets.count / 2]) / 2
             : offsets[offsets.count / 2]
         let deviation = offsets.map { abs($0 - median) }.max() ?? 0
         return VideoSyncRecord(
-            videoPath: videoPath, offset: median, errorBound: deviation + medianFrameInterval,
-            matchedEdges: videoEdges.count, videoFrameCount: frameCount, videoMedianFrameInterval: medianFrameInterval
+            videoPath: videoPath,
+            offset: median,
+            errorBound: deviation + medianFrameInterval,
+            matchedEdges: videoEdges.count,
+            videoFrameCount: frameCount,
+            videoMedianFrameInterval: medianFrameInterval
         )
     }
 
@@ -65,7 +75,13 @@ public enum VideoSyncEstimator {
         var edges: [VideoMarkerEdge] = []
         var previous = false
         for (index, frame) in presence.enumerated() where frame.visible != previous {
-            edges.append(VideoMarkerEdge(kind: frame.visible ? .appeared : .disappeared, videoTime: frame.videoTime, frameIndex: index))
+            edges.append(
+                VideoMarkerEdge(
+                    kind: frame.visible ? .appeared : .disappeared,
+                    videoTime: frame.videoTime,
+                    frameIndex: index
+                )
+            )
             previous = frame.visible
         }
         return edges

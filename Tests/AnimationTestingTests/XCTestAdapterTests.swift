@@ -33,7 +33,10 @@ final class XCTestAdapterTests: XCTestCase {
     }
 
     @MainActor func testSignpostMetricUsesInstrumentationNames() {
-        let metric = AnimationXCTest.signpostMetric((subsystem: "com.example", category: "AnimationTesting"), interval: "transition.open")
+        let metric = AnimationXCTest.signpostMetric(
+            (subsystem: "com.example", category: "AnimationTesting"),
+            interval: "transition.open"
+        )
         XCTAssertNotNil(metric)
     }
 }

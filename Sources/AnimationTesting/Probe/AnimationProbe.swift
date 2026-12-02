@@ -1,252 +1,300 @@
 #if canImport(UIKit)
-public import UIKit
-internal import QuartzCore
+    public import UIKit
+    internal import QuartzCore
 
-/// Records element geometry from presentation layers once per display-link frame,
-/// plus instrumentation events, into an ``AnimationTrace``.
-///
-/// Samples are read after Core Animation commits the frame's changes, so per-frame
-/// corrections that the app makes in its own display-link callbacks are included.
-/// A display-link callback is not a displayed frame: a frame record means the main
-/// thread ran, not that the render server presented a new image.
-@MainActor
-public final class AnimationProbe: InstrumentationSink {
-    public struct Configuration: Sendable {
-        /// `false` records events only, for performance runs.
-        public var samplesGeometry: Bool
-        public var buildConfiguration: String
-        public var markerSize: CGFloat
-        /// Callback intervals longer than this multiple of the frame interval are recorded as gaps.
-        public var gapThreshold: Double
+    /// Records element geometry from presentation layers once per display-link frame,
+    /// plus instrumentation events, into an ``AnimationTrace``.
+    ///
+    /// Samples are read after Core Animation commits the frame's changes, so per-frame
+    /// corrections that the app makes in its own display-link callbacks are included.
+    /// A display-link callback is not a displayed frame: a frame record means the main
+    /// thread ran, not that the render server presented a new image.
+    @MainActor
+    public final class AnimationProbe: InstrumentationSink {
+        public struct Configuration: Sendable {
+            /// `false` records events only, for performance runs.
+            public var samplesGeometry: Bool
+            public var buildConfiguration: String
+            public var markerSize: CGFloat
+            /// Callback intervals longer than this multiple of the frame interval are recorded as gaps.
+            public var gapThreshold: Double
 
-        public init(samplesGeometry: Bool = true, buildConfiguration: String, markerSize: CGFloat = 40, gapThreshold: Double = 1.5) {
-            self.samplesGeometry = samplesGeometry
-            self.buildConfiguration = buildConfiguration
-            self.markerSize = markerSize
-            self.gapThreshold = gapThreshold
+            public init(
+                samplesGeometry: Bool = true,
+                buildConfiguration: String,
+                markerSize: CGFloat = 40,
+                gapThreshold: Double = 1.5
+            ) {
+                self.samplesGeometry = samplesGeometry
+                self.buildConfiguration = buildConfiguration
+                self.markerSize = markerSize
+                self.gapThreshold = gapThreshold
+            }
         }
-    }
 
-    public static let markerColor = "FF00FF"
+        public static let markerColor = "FF00FF"
 
-    public let configuration: Configuration
-    public private(set) var clockOrigin: Double = 0
-    private var scenario: ScenarioRecord
-    private weak var window: UIWindow?
-    private var single: [(id: String, resolve: @MainActor () -> UIView?)] = []
-    private var groups: [(prefix: String, resolve: @MainActor () -> [(id: String, view: UIView)])] = []
-    private var stateProvider: (@MainActor () -> [String: String])?
-    private var lastState: [String: String]?
-    private var frames: [FrameRecord] = []
-    private var events: [EventRecord] = []
-    private var gaps: [ObservationGap] = []
-    private var markers: [SyncMarker] = []
-    private var costs: [Double] = []
-    private var link: CADisplayLink?
-    private var observer: CFRunLoopObserver?
-    private var pending: (time: Double, target: Double)?
-    private var lastLinkTime: Double?
-    private var slowAnimations = SlowAnimationsRecord(state: .unknown, measuredSpeed: nil, method: "not measured")
-    private var isRunning = false
-    private var nextCommitRequests: [(label: String, completion: @MainActor (Int) -> Void)] = []
+        public let configuration: Configuration
+        public private(set) var clockOrigin: Double = 0
+        private var scenario: ScenarioRecord
+        private weak var window: UIWindow?
+        private var single: [(id: String, resolve: @MainActor () -> UIView?)] = []
+        private var groups: [(prefix: String, resolve: @MainActor () -> [(id: String, view: UIView)])] = []
+        private var stateProvider: (@MainActor () -> [String: String])?
+        private var lastState: [String: String]?
+        private var frames: [FrameRecord] = []
+        private var events: [EventRecord] = []
+        private var gaps: [ObservationGap] = []
+        private var markers: [SyncMarker] = []
+        private var costs: [Double] = []
+        private var link: CADisplayLink?
+        private var observer: CFRunLoopObserver?
+        private var pending: (time: Double, target: Double)?
+        private var lastLinkTime: Double?
+        private var slowAnimations = SlowAnimationsRecord(state: .unknown, measuredSpeed: nil, method: "not measured")
+        private var isRunning = false
+        private var nextCommitRequests: [(label: String, completion: @MainActor (Int) -> Void)] = []
 
-    public init(scenario: ScenarioRecord, configuration: Configuration) {
-        self.scenario = scenario
-        self.configuration = configuration
-    }
-
-    /// Tracks one element. The resolver runs every frame, so reused views are handled.
-    public func track(_ id: String, _ resolve: @escaping @MainActor () -> UIView?) {
-        single.append((id, resolve))
-    }
-
-    /// Tracks a changing set of elements, such as visible cells, by stable IDs.
-    public func trackGroup(_ prefix: String, _ resolve: @escaping @MainActor () -> [(id: String, view: UIView)]) {
-        groups.append((prefix, resolve))
-    }
-
-    /// Samples app state every frame and records a state event when it changes.
-    public func trackState(_ provider: @escaping @MainActor () -> [String: String]) {
-        stateProvider = provider
-    }
-
-    public func setSlowAnimations(_ record: SlowAnimationsRecord) {
-        slowAnimations = record
-    }
-
-    public func noteStep(_ step: StepRecord) {
-        scenario.steps.append(step)
-    }
-
-    public var now: Double { CACurrentMediaTime() - clockOrigin }
-
-    var recordedEvents: [EventRecord] { events }
-
-    public func start(in window: UIWindow) {
-        guard !isRunning else { return }
-        isRunning = true
-        self.window = window
-        clockOrigin = CACurrentMediaTime()
-        let link = CADisplayLink(target: LinkTarget(probe: self), selector: #selector(LinkTarget.tick(_:)))
-        link.add(to: .main, forMode: .common)
-        self.link = link
-        // Core Animation commits in a before-waiting observer at order 2,000,000.
-        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.afterCommit() }
+        public init(scenario: ScenarioRecord, configuration: Configuration) {
+            self.scenario = scenario
+            self.configuration = configuration
         }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        self.observer = observer
-    }
 
-    public func record(_ event: EventRecord) {
-        guard isRunning else { return }
-        events.append(event)
-    }
-
-    /// Shows a solid marker so a screen recording can be aligned with the trace.
-    public func showSyncMarker(_ name: String, duration: TimeInterval = 0.15) {
-        guard let window else { return }
-        let size = configuration.markerSize
-        let frame = CGRect(x: 0, y: window.bounds.height - size, width: size, height: size)
-        let marker = UIView(frame: frame)
-        marker.backgroundColor = UIColor(red: 1, green: 0, blue: 1, alpha: 1)
-        marker.isUserInteractionEnabled = false
-        marker.accessibilityElementsHidden = true
-        window.addSubview(marker)
-        let index = markers.count
-        markers.append(SyncMarker(name: name, shownTime: now, hiddenTime: nil, frame: Rect(frame), color: Self.markerColor))
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
-            marker.removeFromSuperview()
-            guard let self else { return }
-            markers[index].hiddenTime = now
+        /// Tracks one element. The resolver runs every frame, so reused views are handled.
+        public func track(_ id: String, _ resolve: @escaping @MainActor () -> UIView?) {
+            single.append((id, resolve))
         }
-    }
 
-    public func finish(completion: Completion) -> AnimationTrace {
-        link?.invalidate()
-        link = nil
-        if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
-        observer = nil
-        isRunning = false
-        let sorted = costs.sorted()
-        let ids = single.map(\.id) + groups.map { $0.prefix + "*" }
-        return AnimationTrace(
-            scenario: scenario,
-            environment: EnvironmentCapture.capture(window: window, buildConfiguration: configuration.buildConfiguration, slowAnimations: slowAnimations),
-            origin: clockOrigin,
-            runKind: configuration.samplesGeometry ? .functional : .performance,
-            sampling: SamplingRecord(
-                phase: "after-commit (run loop before-waiting, order 2000001)",
-                frameSource: "CADisplayLink callback on the main run loop; not a displayed-frame count",
-                geometrySource: configuration.samplesGeometry ? "CALayer.presentation() converted to the window's presentation layer" : "none",
-                coordinateSpace: "window points, origin top-left",
-                trackedElements: ids,
-                costPerFrameMedian: sorted.isEmpty ? nil : sorted[sorted.count / 2],
-                costPerFrameMax: sorted.last
-            ),
-            frames: frames,
-            events: events.sorted { $0.time < $1.time },
-            gaps: gaps,
-            syncMarkers: markers,
-            completion: completion
-        )
-    }
-
-    fileprivate func tick(_ link: CADisplayLink) {
-        let time = link.timestamp - clockOrigin
-        let interval = link.targetTimestamp - link.timestamp
-        if let last = lastLinkTime, interval > 0, time - last > interval * configuration.gapThreshold {
-            gaps.append(ObservationGap(start: last, end: time, reason: "display-link callback gap of \(Int(((time - last) * 1000).rounded())) ms"))
+        /// Tracks a changing set of elements, such as visible cells, by stable IDs.
+        public func trackGroup(_ prefix: String, _ resolve: @escaping @MainActor () -> [(id: String, view: UIView)]) {
+            groups.append((prefix, resolve))
         }
-        lastLinkTime = time
-        pending = (time, link.targetTimestamp - clockOrigin)
-    }
 
-    /// Samples tracked elements now, outside the display-link cadence. Returns the frame index.
-    @discardableResult
-    public func sampleNow(label: String) -> Int {
-        let time = now
-        return capture(time: time, target: time, label: label)
-    }
+        /// Samples app state every frame and records a state event when it changes.
+        public func trackState(_ provider: @escaping @MainActor () -> [String: String]) {
+            stateProvider = provider
+        }
 
-    /// Samples tracked elements after the next Core Animation commit.
-    public func sampleAfterNextCommit(label: String, completion: @escaping @MainActor (Int) -> Void) {
-        nextCommitRequests.append((label, completion))
-    }
+        public func setSlowAnimations(_ record: SlowAnimationsRecord) {
+            slowAnimations = record
+        }
 
-    private func afterCommit() {
-        let requests = nextCommitRequests
-        nextCommitRequests = []
-        for (label, completion) in requests {
+        public func noteStep(_ step: StepRecord) {
+            scenario.steps.append(step)
+        }
+
+        public var now: Double { CACurrentMediaTime() - clockOrigin }
+
+        var recordedEvents: [EventRecord] { events }
+
+        public func start(in window: UIWindow) {
+            guard !isRunning else { return }
+            // Each run starts a new timeline; nothing from an earlier run may carry over.
+            frames = []
+            events = []
+            gaps = []
+            markers = []
+            costs = []
+            lastState = nil
+            pending = nil
+            lastLinkTime = nil
+            nextCommitRequests = []
+            scenario.steps = []
+            isRunning = true
+            self.window = window
+            clockOrigin = CACurrentMediaTime()
+            let link = CADisplayLink(target: LinkTarget(probe: self), selector: #selector(LinkTarget.tick(_:)))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+            // Core Animation commits in a before-waiting observer at order 2,000,000.
+            let observer = CFRunLoopObserverCreateWithHandler(
+                nil,
+                CFRunLoopActivity.beforeWaiting.rawValue,
+                true,
+                2_000_001
+            ) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.afterCommit() }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+            self.observer = observer
+        }
+
+        public func record(_ event: EventRecord) {
+            guard isRunning else { return }
+            events.append(event)
+        }
+
+        /// Shows a solid marker so a screen recording can be aligned with the trace.
+        public func showSyncMarker(_ name: String, duration: TimeInterval = 0.15) {
+            guard let window else { return }
+            let size = configuration.markerSize
+            let frame = CGRect(x: 0, y: window.bounds.height - size, width: size, height: size)
+            let marker = UIView(frame: frame)
+            marker.backgroundColor = UIColor(red: 1, green: 0, blue: 1, alpha: 1)
+            marker.isUserInteractionEnabled = false
+            marker.accessibilityElementsHidden = true
+            window.addSubview(marker)
+            let index = markers.count
+            markers.append(
+                SyncMarker(name: name, shownTime: now, hiddenTime: nil, frame: Rect(frame), color: Self.markerColor)
+            )
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+                marker.removeFromSuperview()
+                guard let self else { return }
+                markers[index].hiddenTime = now
+            }
+        }
+
+        public func finish(completion: Completion) -> AnimationTrace {
+            link?.invalidate()
+            link = nil
+            if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+            observer = nil
+            isRunning = false
+            let sorted = costs.sorted()
+            let ids = single.map(\.id) + groups.map { $0.prefix + "*" }
+            return AnimationTrace(
+                scenario: scenario,
+                environment: EnvironmentCapture.capture(
+                    window: window,
+                    buildConfiguration: configuration.buildConfiguration,
+                    slowAnimations: slowAnimations
+                ),
+                origin: clockOrigin,
+                runKind: configuration.samplesGeometry ? .functional : .performance,
+                sampling: SamplingRecord(
+                    phase: "after-commit (run loop before-waiting, order 2000001)",
+                    frameSource: "CADisplayLink callback on the main run loop; not a displayed-frame count",
+                    geometrySource: configuration.samplesGeometry
+                        ? "CALayer.presentation() converted to the window's presentation layer" : "none",
+                    coordinateSpace: "window points, origin top-left",
+                    trackedElements: ids,
+                    costPerFrameMedian: sorted.isEmpty ? nil : sorted[sorted.count / 2],
+                    costPerFrameMax: sorted.last
+                ),
+                frames: frames,
+                events: events.sorted { $0.time < $1.time },
+                gaps: gaps,
+                syncMarkers: markers,
+                completion: completion
+            )
+        }
+
+        fileprivate func tick(_ link: CADisplayLink) {
+            let time = link.timestamp - clockOrigin
+            let interval = link.targetTimestamp - link.timestamp
+            if let last = lastLinkTime, interval > 0, time - last > interval * configuration.gapThreshold {
+                gaps.append(
+                    ObservationGap(
+                        start: last,
+                        end: time,
+                        reason: "display-link callback gap of \(Int(((time - last) * 1000).rounded())) ms"
+                    )
+                )
+            }
+            lastLinkTime = time
+            pending = (time, link.targetTimestamp - clockOrigin)
+        }
+
+        /// Samples tracked elements now, outside the display-link cadence. Returns the frame index.
+        @discardableResult
+        public func sampleNow(label: String) -> Int {
             let time = now
-            completion(capture(time: time, target: time, label: label))
+            return capture(time: time, target: time, label: label)
         }
-        guard let pending else { return }
-        self.pending = nil
-        let start = CACurrentMediaTime()
-        capture(time: pending.time, target: pending.target, label: nil)
-        costs.append(CACurrentMediaTime() - start)
-    }
 
-    @discardableResult
-    private func capture(time: Double, target: Double, label: String?) -> Int {
-        if let stateProvider {
-            let state = stateProvider()
-            if state != lastState {
-                lastState = state
-                events.append(EventRecord(time: time, name: "state", kind: .state, input: state))
-            }
+        /// Samples tracked elements after the next Core Animation commit.
+        public func sampleAfterNextCommit(label: String, completion: @escaping @MainActor (Int) -> Void) {
+            nextCommitRequests.append((label, completion))
         }
-        var observations: [ElementObservation] = []
-        if configuration.samplesGeometry, let window, let windowLayer = window.layer.presentation() {
-            for (id, resolve) in single {
-                observations.append(observe(id, resolve(), windowLayer: windowLayer))
+
+        private func afterCommit() {
+            let requests = nextCommitRequests
+            nextCommitRequests = []
+            for (label, completion) in requests {
+                let time = now
+                completion(capture(time: time, target: time, label: label))
             }
-            for (_, resolve) in groups {
-                for (id, view) in resolve() {
-                    observations.append(observe(id, view, windowLayer: windowLayer))
+            guard let pending else { return }
+            self.pending = nil
+            let start = CACurrentMediaTime()
+            capture(time: pending.time, target: pending.target, label: nil)
+            costs.append(CACurrentMediaTime() - start)
+        }
+
+        @discardableResult
+        private func capture(time: Double, target: Double, label: String?) -> Int {
+            if let stateProvider {
+                let state = stateProvider()
+                if state != lastState {
+                    lastState = state
+                    events.append(EventRecord(time: time, name: "state", kind: .state, input: state))
                 }
             }
+            var observations: [ElementObservation] = []
+            if configuration.samplesGeometry, let window, let windowLayer = window.layer.presentation() {
+                for (id, resolve) in single {
+                    observations.append(observe(id, resolve(), windowLayer: windowLayer))
+                }
+                for (_, resolve) in groups {
+                    for (id, view) in resolve() {
+                        observations.append(observe(id, view, windowLayer: windowLayer))
+                    }
+                }
+            }
+            let index = frames.count
+            frames.append(
+                FrameRecord(index: index, time: time, targetTime: target, observations: observations, label: label)
+            )
+            return index
         }
-        let index = frames.count
-        frames.append(FrameRecord(index: index, time: time, targetTime: target, observations: observations, label: label))
-        return index
-    }
 
-    private func observe(_ id: String, _ view: UIView?, windowLayer: CALayer) -> ElementObservation {
-        guard let view else { return ElementObservation(id: id, status: .notFound) }
-        guard view.window != nil else { return ElementObservation(id: id, status: .detached) }
-        let presentation = view.layer.presentation()
-        let layer = presentation ?? view.layer
-        let rect = layer.convert(layer.bounds, to: windowLayer)
-        var opacity = 1.0
-        var hidden = false
-        var current: UIView? = view
-        while let ancestor = current {
-            opacity *= Double(ancestor.layer.presentation()?.opacity ?? ancestor.layer.opacity)
-            hidden = hidden || ancestor.isHidden
-            current = ancestor.superview
+        private func observe(_ id: String, _ view: UIView?, windowLayer: CALayer) -> ElementObservation {
+            guard let view else { return ElementObservation(id: id, status: .notFound) }
+            guard view.window != nil else { return ElementObservation(id: id, status: .detached) }
+            let presentation = view.layer.presentation()
+            let layer = presentation ?? view.layer
+            let rect = layer.convert(layer.bounds, to: windowLayer)
+            var opacity = 1.0
+            var hidden = false
+            var current: UIView? = view
+            while let ancestor = current {
+                opacity *= Double(ancestor.layer.presentation()?.opacity ?? ancestor.layer.opacity)
+                hidden = hidden || ancestor.isHidden
+                current = ancestor.superview
+            }
+            return ElementObservation(
+                id: id,
+                status: .observed,
+                frame: Rect(rect),
+                opacity: opacity,
+                isHidden: hidden,
+                fromPresentation: presentation != nil
+            )
         }
-        return ElementObservation(id: id, status: .observed, frame: Rect(rect), opacity: opacity, isHidden: hidden, fromPresentation: presentation != nil)
-    }
-}
-
-/// Breaks the retain cycle between the display link and the probe.
-private final class LinkTarget: NSObject {
-    weak var probe: AnimationProbe?
-
-    init(probe: AnimationProbe) {
-        self.probe = probe
     }
 
-    @MainActor @objc func tick(_ link: CADisplayLink) {
-        probe?.tick(link)
-    }
-}
+    /// Breaks the retain cycle between the display link and the probe.
+    private final class LinkTarget: NSObject {
+        weak var probe: AnimationProbe?
 
-extension Rect {
-    init(_ rect: CGRect) {
-        self.init(x: Double(rect.minX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
+        init(probe: AnimationProbe) {
+            self.probe = probe
+        }
+
+        @MainActor @objc func tick(_ link: CADisplayLink) {
+            probe?.tick(link)
+        }
     }
-}
+
+    extension Rect {
+        init(_ rect: CGRect) {
+            self.init(
+                x: Double(rect.minX),
+                y: Double(rect.minY),
+                width: Double(rect.width),
+                height: Double(rect.height)
+            )
+        }
+    }
 #endif

@@ -44,7 +44,11 @@ let package = Package(
             dependencies: [
                 "AnimationTesting",
                 // The command runs on the macOS host only.
-                .product(name: "ArgumentParser", package: "swift-argument-parser", condition: .when(platforms: [.macOS])),
+                .product(
+                    name: "ArgumentParser",
+                    package: "swift-argument-parser",
+                    condition: .when(platforms: [.macOS])
+                ),
                 .product(name: "Subprocess", package: "swift-subprocess", condition: .when(platforms: [.macOS])),
             ],
             swiftSettings: swiftSettings

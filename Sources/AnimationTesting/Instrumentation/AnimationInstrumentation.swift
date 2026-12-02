@@ -1,5 +1,5 @@
-public import os
 internal import QuartzCore
+public import os
 
 /// Receives instrumentation events while a probe records.
 @MainActor
@@ -40,12 +40,15 @@ public final class AnimationInstrumentation {
     /// Begins an interval. With `animation: true` the signpost is an animation
     /// interval, which `XCTOSSignpostMetric` reports with hitch measurements on device.
     public func begin(
-        _ name: StaticString, animation: Bool = false, input: @autoclosure () -> [String: String] = [:]
+        _ name: StaticString,
+        animation: Bool = false,
+        input: @autoclosure () -> [String: String] = [:]
     ) -> Interval {
         let id = nextIntervalID
         nextIntervalID += 1
         let signpostID = signposter.makeSignpostID()
-        let state = animation
+        let state =
+            animation
             ? signposter.beginAnimationInterval(name, id: signpostID)
             : signposter.beginInterval(name, id: signpostID)
         let input = isRecording ? input() : [:]
@@ -55,12 +58,22 @@ public final class AnimationInstrumentation {
 
     public func end(_ interval: Interval) {
         signposter.endInterval(interval.name, interval.state)
-        record(EventRecord(time: now, name: String(describing: interval.name), kind: .end, intervalID: interval.id, input: interval.input))
+        record(
+            EventRecord(
+                time: now,
+                name: String(describing: interval.name),
+                kind: .end,
+                intervalID: interval.id,
+                input: interval.input
+            )
+        )
     }
 
     /// Measures app-owned work and records its inputs for duplicate detection.
     public func measure<Result>(
-        _ name: StaticString, input: @autoclosure () -> [String: String] = [:], _ body: () throws -> Result
+        _ name: StaticString,
+        input: @autoclosure () -> [String: String] = [:],
+        _ body: () throws -> Result
     ) rethrows -> Result {
         // Capture the inputs that start the work, before the body can change them.
         let inputs = isRecording ? input() : nil
@@ -70,7 +83,15 @@ public final class AnimationInstrumentation {
             let duration = CACurrentMediaTime() - start
             signposter.endInterval(name, state)
             if let inputs {
-                record(EventRecord(time: start - (sink?.clockOrigin ?? 0), name: String(describing: name), kind: .measure, input: inputs, duration: duration))
+                record(
+                    EventRecord(
+                        time: start - (sink?.clockOrigin ?? 0),
+                        name: String(describing: name),
+                        kind: .measure,
+                        input: inputs,
+                        duration: duration
+                    )
+                )
             }
         }
         return try body()

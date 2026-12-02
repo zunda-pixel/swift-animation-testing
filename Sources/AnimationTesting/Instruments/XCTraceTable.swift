@@ -22,7 +22,9 @@ public struct XCTraceTable: Sendable, Equatable {
         // XMLParser holds its delegate unowned; `delegate` outlives parsing.
         unsafe parser.delegate = delegate
         guard parser.parse() else {
-            throw TraceError.malformed("xctrace export XML: \(parser.parserError.map(String.init(describing:)) ?? "unknown error")")
+            throw TraceError.malformed(
+                "xctrace export XML: \(parser.parserError.map(String.init(describing:)) ?? "unknown error")"
+            )
         }
         return XCTraceTable(schema: delegate.schema, columns: delegate.columns, rows: delegate.rows)
     }
@@ -45,7 +47,13 @@ public struct XCTraceTable: Sendable, Equatable {
         private var current: [String: Cell] = [:]
         private var stack: [(id: String?, fmt: String, text: String, column: String?)] = []
 
-        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) {
+        func parser(
+            _ parser: XMLParser,
+            didStartElement name: String,
+            namespaceURI: String?,
+            qualifiedName: String?,
+            attributes: [String: String] = [:]
+        ) {
             depth += 1
             if name == "schema" { schema = attributes["name"] ?? "" }
             if name == "mnemonic" {
@@ -106,7 +114,7 @@ public enum InstrumentsImportError: Error, Equatable, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case let .anchorMissing(detail): "Cannot align the Instruments recording with the trace: \(detail)"
+        case .anchorMissing(let detail): "Cannot align the Instruments recording with the trace: \(detail)"
         }
     }
 }
@@ -118,16 +126,25 @@ public enum InstrumentsImportError: Error, Equatable, CustomStringConvertible {
 /// clocks are aligned to within the time between those calls.
 public enum InstrumentsImport {
     public static func merge(
-        into trace: AnimationTrace, signposts: [XCTraceSignpost], tables: [XCTraceTable],
-        anchor: String, occurrence: Int = 0, process: String? = nil, source: String
+        into trace: AnimationTrace,
+        signposts: [XCTraceSignpost],
+        tables: [XCTraceTable],
+        anchor: String,
+        occurrence: Int = 0,
+        process: String? = nil,
+        source: String
     ) throws -> AnimationTrace {
         let traceBegins = trace.events.filter { $0.name == anchor && $0.kind == .begin }
-        let recordedBegins = signposts.filter { $0.name == anchor && $0.eventType == "Begin" }.sorted { $0.time < $1.time }
+        let recordedBegins = signposts.filter { $0.name == anchor && $0.eventType == "Begin" }.sorted {
+            $0.time < $1.time
+        }
         guard traceBegins.indices.contains(occurrence) else {
             throw InstrumentsImportError.anchorMissing("the trace has no \(anchor) begin #\(occurrence)")
         }
         guard recordedBegins.indices.contains(occurrence) else {
-            throw InstrumentsImportError.anchorMissing("the Instruments recording has no \(anchor) begin signpost #\(occurrence)")
+            throw InstrumentsImportError.anchorMissing(
+                "the Instruments recording has no \(anchor) begin signpost #\(occurrence)"
+            )
         }
         let offset = traceBegins[occurrence].time - Double(recordedBegins[occurrence].time) / 1_000_000_000
         var merged = trace
@@ -139,27 +156,37 @@ public enum InstrumentsImport {
             for row in table.rows {
                 guard let start = XCTraceTable.seconds(row["start"]) else { continue }
                 // Keep the app's rows when the table covers several processes.
-                if let process, let cell = row["process"], !cell.display.hasPrefix(process) { continue }
+                // A row without a process cell cannot be attributed to the app.
+                if let process, row["process"]?.display.hasPrefix(process) != true { continue }
                 guard start + offset >= 0, start + offset <= traceEnd else {
                     outside += 1
                     continue
                 }
                 var input = ["schema": table.schema]
                 for (key, cell) in row where key != "start" && key != "duration" { input[key] = cell.display }
-                imported.append(EventRecord(
-                    time: start + offset, name: "instruments.\(table.schema)", kind: .measure,
-                    input: input, duration: XCTraceTable.seconds(row["duration"])
-                ))
+                imported.append(
+                    EventRecord(
+                        time: start + offset,
+                        name: "instruments.\(table.schema)",
+                        kind: .measure,
+                        input: input,
+                        duration: XCTraceTable.seconds(row["duration"])
+                    )
+                )
             }
         }
-        imported.append(EventRecord(
-            time: traceBegins[occurrence].time, name: "instruments.imported", kind: .instant,
-            input: [
-                "source": source, "anchor": anchor, "offset": "\(offset)",
-                "tables": tables.map { "\($0.schema)=\($0.rows.count)" }.joined(separator: ","),
-                "rowsOutsideTrace": "\(outside)",
-            ]
-        ))
+        imported.append(
+            EventRecord(
+                time: traceBegins[occurrence].time,
+                name: "instruments.imported",
+                kind: .instant,
+                input: [
+                    "source": source, "anchor": anchor, "offset": "\(offset)",
+                    "tables": tables.map { "\($0.schema)=\($0.rows.count)" }.joined(separator: ","),
+                    "rowsOutsideTrace": "\(outside)",
+                ]
+            )
+        )
         merged.events = (merged.events + imported).sorted { $0.time < $1.time }
         merged.artifacts.append(Artifact(kind: "instruments", path: source))
         return merged

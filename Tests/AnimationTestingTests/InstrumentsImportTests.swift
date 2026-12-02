@@ -4,7 +4,9 @@ import Testing
 
 @Suite struct InstrumentsImportTests {
     private func table() throws -> XCTraceTable {
-        let url = try #require(Bundle.module.url(forResource: "hitches", withExtension: "xml", subdirectory: "Fixtures"))
+        let url = try #require(
+            Bundle.module.url(forResource: "hitches", withExtension: "xml", subdirectory: "Fixtures")
+        )
         return try XCTraceTable.parse(Data(contentsOf: url))
     }
 
@@ -21,28 +23,81 @@ import Testing
         var builder = TraceBuilder()
         builder.event("transition.open", .begin, at: 0.5)
         builder.event("transition.open", .end, at: 0.85)
-        let signposts = [XCTraceSignpost(
-            time: 1_000_000_000, eventType: "Begin", identifier: "2", name: "transition.open",
-            subsystem: "com.example.app", category: "AnimationTesting", message: "", process: "Example (42)"
-        )]
+        let signposts = [
+            XCTraceSignpost(
+                time: 1_000_000_000,
+                eventType: "Begin",
+                identifier: "2",
+                name: "transition.open",
+                subsystem: "com.example.app",
+                category: "AnimationTesting",
+                message: "",
+                process: "Example (42)"
+            )
+        ]
         let merged = try InstrumentsImport.merge(
-            into: builder.build(), signposts: signposts, tables: [table()], anchor: "transition.open", process: "Example", source: "run.trace"
+            into: builder.build(),
+            signposts: signposts,
+            tables: [table()],
+            anchor: "transition.open",
+            process: "Example",
+            source: "run.trace"
         )
         let hitches = merged.events.filter { $0.name == "instruments.hitches" }
         #expect(hitches.count == 1)
         // 1.2 s in Instruments is 0.2 s after the anchor, so 0.7 s in the trace.
         #expect(abs((hitches.first?.time ?? 0) - 0.7) < 1e-9)
-        let budget = Check("hitches", .eventBudget(EventBudget(
-            name: "instruments.hitches",
-            window: TimeWindow(from: .event("transition.open", .begin), to: .event("transition.open", .end)),
-            maximumTotalDuration: 0
-        )))
+        let budget = Check(
+            "hitches",
+            .eventBudget(
+                EventBudget(
+                    name: "instruments.hitches",
+                    window: TimeWindow(from: .event("transition.open", .begin), to: .event("transition.open", .end)),
+                    maximumTotalDuration: 0
+                )
+            )
+        )
         #expect(Evaluator.evaluate(budget, on: merged).status == .fail)
+    }
+
+    @Test func dropsRowsWithoutAProcessWhenFilteringByProcess() throws {
+        var builder = TraceBuilder()
+        builder.event("transition.open", .begin, at: 0.5)
+        builder.addFrames(count: 60) { _ in [] }
+        var table = try table()
+        table.rows = table.rows.map { row in row.filter { $0.key != "process" } }
+        let signposts = [
+            XCTraceSignpost(
+                time: 1_000_000_000,
+                eventType: "Begin",
+                identifier: "1",
+                name: "transition.open",
+                subsystem: "s",
+                category: "c",
+                message: "",
+                process: "Example (42)"
+            )
+        ]
+        let merged = try InstrumentsImport.merge(
+            into: builder.build(),
+            signposts: signposts,
+            tables: [table],
+            anchor: "transition.open",
+            process: "Example",
+            source: "x"
+        )
+        #expect(merged.events.filter { $0.name == "instruments.hitches" }.isEmpty)
     }
 
     @Test func refusesToGuessWithoutAnAnchor() throws {
         #expect(throws: InstrumentsImportError.self) {
-            try InstrumentsImport.merge(into: TraceBuilder().build(), signposts: [], tables: [], anchor: "transition.open", source: "x")
+            try InstrumentsImport.merge(
+                into: TraceBuilder().build(),
+                signposts: [],
+                tables: [],
+                anchor: "transition.open",
+                source: "x"
+            )
         }
     }
 }
@@ -53,13 +108,31 @@ import Testing
         builder.event("transition.open", .begin, at: 0.5)
         builder.addFrames(count: 60) { _ in [] }
         let trace = builder.build()
-        let url = try #require(Bundle.module.url(forResource: "hitches", withExtension: "xml", subdirectory: "Fixtures"))
+        let url = try #require(
+            Bundle.module.url(forResource: "hitches", withExtension: "xml", subdirectory: "Fixtures")
+        )
         let table = try XCTraceTable.parse(Data(contentsOf: url))
         // The anchor is at 1.0 s in Instruments: the hitch at 1.2 s maps inside the trace,
         // the one at 3.0 s maps to 2.5 s, after the trace ends at about 1 s.
-        let signposts = [XCTraceSignpost(time: 1_000_000_000, eventType: "Begin", identifier: "1", name: "transition.open",
-                                         subsystem: "s", category: "c", message: "", process: "Example (42)")]
-        let merged = try InstrumentsImport.merge(into: trace, signposts: signposts, tables: [table], anchor: "transition.open", source: "x")
+        let signposts = [
+            XCTraceSignpost(
+                time: 1_000_000_000,
+                eventType: "Begin",
+                identifier: "1",
+                name: "transition.open",
+                subsystem: "s",
+                category: "c",
+                message: "",
+                process: "Example (42)"
+            )
+        ]
+        let merged = try InstrumentsImport.merge(
+            into: trace,
+            signposts: signposts,
+            tables: [table],
+            anchor: "transition.open",
+            source: "x"
+        )
         #expect(merged.events.filter { $0.name == "instruments.hitches" }.count == 1)
         #expect(merged.events.first { $0.name == "instruments.imported" }?.input["rowsOutsideTrace"] == "1")
         #expect((merged.events.map(\.time).max() ?? 0) <= (trace.frames.last?.time ?? 0) + 1e-9)
@@ -70,9 +143,17 @@ import Testing
     @Test func failsWhenAnExpectedFrameIsNotOnScreen() {
         var builder = TraceBuilder()
         builder.addFrames(count: 5) { _ in [ElementObservation(id: "title", status: .detached)] }
-        let check = Check("frame", .finalState(FinalState(at: .traceEnd, elements: [
-            ElementExpectation(id: "title", frame: Rect(x: 400, y: 38, width: 90, height: 21)),
-        ])))
+        let check = Check(
+            "frame",
+            .finalState(
+                FinalState(
+                    at: .traceEnd,
+                    elements: [
+                        ElementExpectation(id: "title", frame: Rect(x: 400, y: 38, width: 90, height: 21))
+                    ]
+                )
+            )
+        )
         #expect(Evaluator.evaluate(check, on: builder.build()).status == .fail)
     }
 }

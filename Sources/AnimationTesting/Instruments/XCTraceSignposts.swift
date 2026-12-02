@@ -13,7 +13,16 @@ public struct XCTraceSignpost: Codable, Sendable, Equatable {
     public var message: String
     public var process: String
 
-    public init(time: UInt64, eventType: String, identifier: String, name: String, subsystem: String, category: String, message: String, process: String) {
+    public init(
+        time: UInt64,
+        eventType: String,
+        identifier: String,
+        name: String,
+        subsystem: String,
+        category: String,
+        message: String,
+        process: String
+    ) {
         self.time = time
         self.eventType = eventType
         self.identifier = identifier
@@ -51,7 +60,9 @@ public enum XCTraceSignposts {
         // XMLParser holds its delegate unowned; `delegate` outlives parsing.
         unsafe parser.delegate = delegate
         guard parser.parse() else {
-            throw TraceError.malformed("xctrace export XML: \(parser.parserError.map(String.init(describing:)) ?? "unknown error")")
+            throw TraceError.malformed(
+                "xctrace export XML: \(parser.parserError.map(String.init(describing:)) ?? "unknown error")"
+            )
         }
         return delegate.rows
     }
@@ -65,14 +76,24 @@ public enum XCTraceSignposts {
             if signpost.eventType == "Begin" {
                 open[key] = signpost
             } else if signpost.eventType == "End", let begin = open.removeValue(forKey: key) {
-                intervals.append(XCTraceInterval(name: begin.name, message: begin.message, start: begin.time, duration: signpost.time - begin.time))
+                intervals.append(
+                    XCTraceInterval(
+                        name: begin.name,
+                        message: begin.message,
+                        start: begin.time,
+                        duration: signpost.time - begin.time
+                    )
+                )
             }
         }
         return intervals
     }
 
     private final class Delegate: NSObject, XMLParserDelegate {
-        private static let columns = ["time", "thread", "process", "event-type", "scope", "identifier", "name", "format-string", "backtrace", "subsystem", "category", "message"]
+        private static let columns = [
+            "time", "thread", "process", "event-type", "scope", "identifier", "name", "format-string", "backtrace",
+            "subsystem", "category", "message",
+        ]
 
         var rows: [XCTraceSignpost] = []
         private var values: [String: (text: String, fmt: String)] = [:]
@@ -82,7 +103,13 @@ public enum XCTraceSignposts {
         private var current: [String: (text: String, fmt: String)] = [:]
         private var stack: [(id: String?, fmt: String, text: String, column: String?)] = []
 
-        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) {
+        func parser(
+            _ parser: XMLParser,
+            didStartElement name: String,
+            namespaceURI: String?,
+            qualifiedName: String?,
+            attributes: [String: String] = [:]
+        ) {
             depth += 1
             if name == "row" {
                 rowDepth = depth
@@ -115,11 +142,18 @@ public enum XCTraceSignposts {
                 rowDepth = nil
                 let value = { (column: String) in self.current[column]?.text ?? "" }
                 let fmt = { (column: String) in self.current[column]?.fmt ?? "" }
-                rows.append(XCTraceSignpost(
-                    time: UInt64(value("time")) ?? 0, eventType: value("event-type"), identifier: value("identifier"),
-                    name: value("name"), subsystem: value("subsystem"), category: value("category"),
-                    message: fmt("message"), process: fmt("process")
-                ))
+                rows.append(
+                    XCTraceSignpost(
+                        time: UInt64(value("time")) ?? 0,
+                        eventType: value("event-type"),
+                        identifier: value("identifier"),
+                        name: value("name"),
+                        subsystem: value("subsystem"),
+                        category: value("category"),
+                        message: fmt("message"),
+                        process: fmt("process")
+                    )
+                )
                 return
             }
             guard rowDepth != nil, let element = stack.popLast() else { return }

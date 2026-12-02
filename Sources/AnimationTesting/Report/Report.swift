@@ -62,21 +62,28 @@ public struct Report: Codable, Sendable, Equatable {
             "Run: \(runKind.rawValue)",
         ]
         if let videoSync {
-            lines.append("Video: \(videoSync.videoPath), offset \(format(videoSync.offset)) s, error ≤ \(format(videoSync.errorBound * 1000, digits: 1)) ms")
+            lines.append(
+                "Video: \(videoSync.videoPath), offset \(format(videoSync.offset)) s, error ≤ \(format(videoSync.errorBound * 1000, digits: 1)) ms"
+            )
         }
         lines.append("")
         for result in results {
-            let window = result.windowStart.map { start in
-                " [\(format(start)) s…\(format(result.windowEnd ?? start)) s\(result.framesInWindow.map { ", \($0) frames" } ?? "")]"
-            } ?? ""
-            lines.append("\(symbol(result.status)) \(result.id) (\(result.type)\(result.required ? "" : ", optional"))\(window)")
+            let window =
+                result.windowStart.map { start in
+                    " [\(format(start)) s…\(format(result.windowEnd ?? start)) s\(result.framesInWindow.map { ", \($0) frames" } ?? "")]"
+                } ?? ""
+            lines.append(
+                "\(symbol(result.status)) \(result.id) (\(result.type)\(result.required ? "" : ", optional"))\(window)"
+            )
             lines.append("    \(result.summary)")
             for finding in result.findings.prefix(5) {
                 var location = "t=\(format(finding.time)) s"
                 if let frame = finding.frameIndex { location += " frame \(frame)" }
                 if let video = finding.videoTime { location += " video \(format(video)) s" }
                 if let element = finding.elementID { location += " \(element)" }
-                lines.append("    - \(location): expected \(finding.expected), actual \(finding.actual). \(finding.message)")
+                lines.append(
+                    "    - \(location): expected \(finding.expected), actual \(finding.actual). \(finding.message)"
+                )
             }
             if result.findings.count > 5 {
                 lines.append("    - … \(result.findings.count - 5) more findings in the JSON report")

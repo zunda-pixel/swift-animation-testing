@@ -12,14 +12,28 @@ struct TraceBuilder {
     static let interval = 1.0 / 60
 
     /// Adds frames from `start` for `count` frames; `elements` maps time to observations.
-    mutating func addFrames(from start: Double = 0, count: Int, interval: Double = TraceBuilder.interval, _ elements: (Double) -> [ElementObservation]) {
+    mutating func addFrames(
+        from start: Double = 0,
+        count: Int,
+        interval: Double = TraceBuilder.interval,
+        _ elements: (Double) -> [ElementObservation]
+    ) {
         for step in 0..<count {
             let time = start + Double(step) * interval
-            frames.append(FrameRecord(index: frames.count, time: time, targetTime: time + interval, observations: elements(time)))
+            frames.append(
+                FrameRecord(index: frames.count, time: time, targetTime: time + interval, observations: elements(time))
+            )
         }
     }
 
-    mutating func event(_ name: String, _ kind: EventRecord.Kind, at time: Double, input: [String: String] = [:], duration: Double? = nil, id: UInt64? = nil) {
+    mutating func event(
+        _ name: String,
+        _ kind: EventRecord.Kind,
+        at time: Double,
+        input: [String: String] = [:],
+        duration: Double? = nil,
+        id: UInt64? = nil
+    ) {
         events.append(EventRecord(time: time, name: name, kind: kind, intervalID: id, input: input, duration: duration))
     }
 
@@ -27,21 +41,58 @@ struct TraceBuilder {
         AnimationTrace(
             scenario: ScenarioRecord(id: "synthetic", driver: "test"),
             environment: EnvironmentRecord(
-                appBundleID: "com.example", appVersion: "1", appBuild: "1", buildConfiguration: "Debug",
-                osName: "iOS", osVersion: "27.3", deviceModel: "iPhone19,4", isSimulator: isSimulator,
-                screenSize: Size(width: 951, height: 669), windowSize: Size(width: 951, height: 669), displayScale: 3,
-                maximumFramesPerSecond: 60, appearance: "light", contentSizeCategory: "UICTContentSizeCategoryL",
-                slowAnimations: slowAnimations, thermalState: "nominal", lowPowerMode: false, batteryState: "unknown"
+                appBundleID: "com.example",
+                appVersion: "1",
+                appBuild: "1",
+                buildConfiguration: "Debug",
+                osName: "iOS",
+                osVersion: "27.3",
+                deviceModel: "iPhone19,4",
+                isSimulator: isSimulator,
+                screenSize: Size(width: 951, height: 669),
+                windowSize: Size(width: 951, height: 669),
+                displayScale: 3,
+                maximumFramesPerSecond: 60,
+                appearance: "light",
+                contentSizeCategory: "UICTContentSizeCategoryL",
+                slowAnimations: slowAnimations,
+                thermalState: "nominal",
+                lowPowerMode: false,
+                batteryState: "unknown"
             ),
-            origin: 1000, runKind: .functional,
-            sampling: SamplingRecord(phase: "test", frameSource: "test", geometrySource: "test", coordinateSpace: "window points", trackedElements: []),
-            frames: frames, events: events.sorted { $0.time < $1.time }, gaps: gaps, completion: completion
+            origin: 1000,
+            runKind: .functional,
+            sampling: SamplingRecord(
+                phase: "test",
+                frameSource: "test",
+                geometrySource: "test",
+                coordinateSpace: "window points",
+                trackedElements: []
+            ),
+            frames: frames,
+            events: events.sorted { $0.time < $1.time },
+            gaps: gaps,
+            completion: completion
         )
     }
 }
 
-func observed(_ id: String, x: Double, y: Double = 0, width: Double = 100, height: Double = 40, opacity: Double = 1) -> ElementObservation {
-    ElementObservation(id: id, status: .observed, frame: Rect(x: x, y: y, width: width, height: height), opacity: opacity, isHidden: false, fromPresentation: true)
+func observed(
+    _ id: String,
+    x: Double,
+    y: Double = 0,
+    width: Double = 100,
+    height: Double = 40,
+    opacity: Double = 1
+) -> ElementObservation {
+    ElementObservation(
+        id: id,
+        status: .observed,
+        frame: Rect(x: x, y: y, width: width, height: height),
+        opacity: opacity,
+        isHidden: false,
+        fromPresentation: true
+    )
 }
 
 /// Ease-in-out position from 860 to 400 over 0.3 s starting at 0.1 s.

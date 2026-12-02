@@ -7,11 +7,24 @@ private func scrubTrace(linear: Bool, observedCurve: (Double) -> Double) -> Trac
     for (step, fraction) in [0.0, 0.25, 0.5, 0.75, 1.0].enumerated() {
         let index = builder.frames.count
         let x = 860 - 460 * observedCurve(fraction)
-        builder.frames.append(FrameRecord(index: index, time: 0.1 + Double(step) * 0.25, targetTime: 0, observations: [observed("divider", x: x)], label: "scrub"))
-        builder.event("animator.scrub", .instant, at: 0.1 + Double(step) * 0.25, input: [
-            "animator": "open", "fraction": "\(fraction)", "scrubsLinearly": "\(linear)",
-            "frameImmediate": "\(index)", "frameAfterFlush": "\(index)", "frameNextCommit": "\(index)",
-        ])
+        builder.frames.append(
+            FrameRecord(
+                index: index,
+                time: 0.1 + Double(step) * 0.25,
+                targetTime: 0,
+                observations: [observed("divider", x: x)],
+                label: "scrub"
+            )
+        )
+        builder.event(
+            "animator.scrub",
+            .instant,
+            at: 0.1 + Double(step) * 0.25,
+            input: [
+                "animator": "open", "fraction": "\(fraction)", "scrubsLinearly": "\(linear)",
+                "frameImmediate": "\(index)", "frameAfterFlush": "\(index)", "frameNextCommit": "\(index)",
+            ]
+        )
     }
     return builder
 }
@@ -22,14 +35,22 @@ private func easeInOut(_ x: Double) -> Double {
 }
 
 @Suite struct PropertyAnimatorCheckTests {
-    private let linearCheck = Check("scrub", .scrubProgress(ScrubProgress(animator: "open", element: "divider", edge: .minX, tolerance: 2)))
+    private let linearCheck = Check(
+        "scrub",
+        .scrubProgress(ScrubProgress(animator: "open", element: "divider", edge: .minX, tolerance: 2))
+    )
 
     @Test func linearScrubbingMatchesFraction() {
-        #expect(Evaluator.evaluate(linearCheck, on: scrubTrace(linear: true, observedCurve: { $0 }).build()).status == .pass)
+        #expect(
+            Evaluator.evaluate(linearCheck, on: scrubTrace(linear: true, observedCurve: { $0 }).build()).status == .pass
+        )
     }
 
     @Test func curvedScrubbingMatchesTheTimingCurve() {
-        #expect(Evaluator.evaluate(linearCheck, on: scrubTrace(linear: false, observedCurve: easeInOut).build()).status == .pass)
+        #expect(
+            Evaluator.evaluate(linearCheck, on: scrubTrace(linear: false, observedCurve: easeInOut).build()).status
+                == .pass
+        )
     }
 
     @Test func detectsDisplayThatIgnoresScrubsLinearly() {
@@ -47,7 +68,14 @@ private func easeInOut(_ x: Double) -> Double {
     @Test func labeledSamplesDoNotCountAsCadenceFrames() {
         var builder = scrubTrace(linear: true, observedCurve: { $0 })
         builder.addFrames(from: 1.5, count: 5) { _ in [observed("divider", x: 400)] }
-        var spec = Continuity(elements: "divider", edge: .minX, maximumSpeed: 10, allowance: 1, window: .wholeTrace, minimumCoverage: 0)
+        var spec = Continuity(
+            elements: "divider",
+            edge: .minX,
+            maximumSpeed: 10,
+            allowance: 1,
+            window: .wholeTrace,
+            minimumCoverage: 0
+        )
         spec.maximumSamplingGap = 2
         // Labeled scrub samples are skipped, so only the cadence step from 860 to 400 pt is judged.
         let result = Evaluator.evaluate(Check("steady", .continuity(spec)), on: builder.build())
@@ -56,10 +84,25 @@ private func easeInOut(_ x: Double) -> Double {
 
     @Test func checksStateTransitionsAndCompletionPosition() {
         var builder = TraceBuilder()
-        builder.event("animator.state", .instant, at: 0.1, input: ["animator": "open", "state": "active", "running": "false"])
-        builder.event("animator.state", .instant, at: 0.2, input: ["animator": "open", "state": "stopped", "running": "false"])
+        builder.event(
+            "animator.state",
+            .instant,
+            at: 0.1,
+            input: ["animator": "open", "state": "active", "running": "false"]
+        )
+        builder.event(
+            "animator.state",
+            .instant,
+            at: 0.2,
+            input: ["animator": "open", "state": "stopped", "running": "false"]
+        )
         builder.event("animator.completion", .instant, at: 0.21, input: ["animator": "open", "position": "end"])
-        builder.event("animator.state", .instant, at: 0.22, input: ["animator": "open", "state": "inactive", "running": "false"])
+        builder.event(
+            "animator.state",
+            .instant,
+            at: 0.22,
+            input: ["animator": "open", "state": "inactive", "running": "false"]
+        )
         let expected = EventSequence([
             .init("animator.state", ["state": "active", "running": "false"]),
             .init("animator.state", ["state": "stopped"]),

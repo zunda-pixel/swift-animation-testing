@@ -23,8 +23,13 @@ public struct Finding: Codable, Sendable, Equatable {
     public var videoTime: Double?
 
     public init(
-        time: Double, frameIndex: Int? = nil, elementID: String? = nil,
-        expected: String, actual: String, message: String, videoTime: Double? = nil
+        time: Double,
+        frameIndex: Int? = nil,
+        elementID: String? = nil,
+        expected: String,
+        actual: String,
+        message: String,
+        videoTime: Double? = nil
     ) {
         self.time = time
         self.frameIndex = frameIndex
@@ -49,8 +54,15 @@ public struct CheckResult: Codable, Sendable, Equatable {
     public var findings: [Finding]
 
     public init(
-        id: String, type: String, required: Bool, status: CheckStatus, summary: String,
-        windowStart: Double? = nil, windowEnd: Double? = nil, framesInWindow: Int? = nil, findings: [Finding] = []
+        id: String,
+        type: String,
+        required: Bool,
+        status: CheckStatus,
+        summary: String,
+        windowStart: Double? = nil,
+        windowEnd: Double? = nil,
+        framesInWindow: Int? = nil,
+        findings: [Finding] = []
     ) {
         self.id = id
         self.type = type
@@ -76,7 +88,13 @@ public enum Evaluator {
     }
 
     public static func evaluate(_ check: Check, on trace: AnimationTrace) -> CheckResult {
-        var result = CheckResult(id: check.id, type: check.kind.type, required: check.required, status: .pass, summary: "")
+        var result = CheckResult(
+            id: check.id,
+            type: check.kind.type.rawValue,
+            required: check.required,
+            status: .pass,
+            summary: ""
+        )
         if let reason = unsupportedReason(check.requirements, trace) {
             result.status = reason.status
             result.summary = reason.message
@@ -85,17 +103,17 @@ public enum Evaluator {
         let context = Context(trace: trace)
         let outcome: Outcome
         switch check.kind {
-        case let .relativePosition(spec): outcome = context.relativePosition(spec)
-        case let .continuity(spec): outcome = context.continuity(spec)
-        case let .visibility(spec): outcome = context.visibility(spec)
-        case let .noOverlap(spec): outcome = context.noOverlap(spec)
-        case let .finalState(spec): outcome = context.finalState(spec)
-        case let .eventBudget(spec): outcome = context.eventBudget(spec)
-        case let .quiescence(spec): outcome = context.quiescence(spec)
-        case let .callbackGaps(spec): outcome = context.callbackGaps(spec)
-        case let .intervalDuration(spec): outcome = context.intervalDuration(spec)
-        case let .scrubProgress(spec): outcome = context.scrubProgress(spec)
-        case let .eventSequence(spec): outcome = context.eventSequence(spec)
+        case .relativePosition(let spec): outcome = context.relativePosition(spec)
+        case .continuity(let spec): outcome = context.continuity(spec)
+        case .visibility(let spec): outcome = context.visibility(spec)
+        case .noOverlap(let spec): outcome = context.noOverlap(spec)
+        case .finalState(let spec): outcome = context.finalState(spec)
+        case .eventBudget(let spec): outcome = context.eventBudget(spec)
+        case .quiescence(let spec): outcome = context.quiescence(spec)
+        case .callbackGaps(let spec): outcome = context.callbackGaps(spec)
+        case .intervalDuration(let spec): outcome = context.intervalDuration(spec)
+        case .scrubProgress(let spec): outcome = context.scrubProgress(spec)
+        case .eventSequence(let spec): outcome = context.eventSequence(spec)
         }
         result.status = outcome.status
         result.summary = outcome.summary
@@ -113,7 +131,10 @@ public enum Evaluator {
         return result
     }
 
-    private static func unsupportedReason(_ requirements: Requirements, _ trace: AnimationTrace) -> (status: CheckStatus, message: String)? {
+    private static func unsupportedReason(
+        _ requirements: Requirements,
+        _ trace: AnimationTrace
+    ) -> (status: CheckStatus, message: String)? {
         let environment = trace.environment
         switch requirements.device {
         case .physical where environment.isSimulator:
@@ -130,7 +151,10 @@ public enum Evaluator {
         case (_, .unknown):
             return (.inconclusive, "Slow Animations state is unknown (\(environment.slowAnimations.method)).")
         case (.disabled, .enabled), (.enabled, .disabled):
-            return (.unsupported, "Requires Slow Animations \(requirements.slowAnimations.rawValue); it was \(environment.slowAnimations.state.rawValue).")
+            return (
+                .unsupported,
+                "Requires Slow Animations \(requirements.slowAnimations.rawValue); it was \(environment.slowAnimations.state.rawValue)."
+            )
         default: break
         }
         if let maximum = requirements.maximumVideoSyncError {
@@ -138,11 +162,16 @@ public enum Evaluator {
                 return (.inconclusive, "Requires a video alignment, but the trace has none.")
             }
             if sync.errorBound > maximum {
-                return (.inconclusive, "Video alignment error \(format(sync.errorBound)) s exceeds \(format(maximum)) s.")
+                return (
+                    .inconclusive, "Video alignment error \(format(sync.errorBound)) s exceeds \(format(maximum)) s."
+                )
             }
         }
         if trace.completion.status != .finished {
-            return (.inconclusive, "The scenario did not finish: \(trace.completion.status.rawValue) \(trace.completion.detail ?? "").")
+            return (
+                .inconclusive,
+                "The scenario did not finish: \(trace.completion.status.rawValue) \(trace.completion.detail ?? "")."
+            )
         }
         if let precondition = requirements.precondition {
             let outcome = Context(trace: trace).eventSequence(precondition)
@@ -163,7 +192,12 @@ struct Outcome: Error {
     var findings: [Finding] = []
 
     static func inconclusive(_ summary: String, window: (Double, Double)? = nil, frames: Int? = nil) -> Outcome {
-        Outcome(status: .inconclusive, summary: summary, window: window.map { (start: $0.0, end: $0.1) }, frames: frames)
+        Outcome(
+            status: .inconclusive,
+            summary: summary,
+            window: window.map { (start: $0.0, end: $0.1) },
+            frames: frames
+        )
     }
 }
 

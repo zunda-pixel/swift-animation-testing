@@ -235,6 +235,13 @@ thresholds from the spread of normal runs and from injected defects, not from fi
 
 ## Development
 
+Code is formatted with the toolchain's swift-format and `.swift-format` (120 columns, one argument per
+line when a call or declaration wraps):
+
+```sh
+swift format --in-place --recursive Package.swift Sources Tests Experiments
+```
+
 ```sh
 scripts/check-toolchain.sh
 swift test

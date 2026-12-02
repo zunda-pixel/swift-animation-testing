@@ -6,9 +6,9 @@ public enum TraceError: Error, Equatable, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case let .unsupportedFormatVersion(version):
+        case .unsupportedFormatVersion(let version):
             "Trace format version \(version) is not supported. This build reads version \(AnimationTrace.currentFormatVersion)."
-        case let .malformed(detail):
+        case .malformed(let detail):
             "The trace is malformed: \(detail)"
         }
     }
