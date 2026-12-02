@@ -856,6 +856,8 @@ struct Context {
         window: window
       )
     }
+    // Earlier work whose reach into the window is unknown leaves the whole budget unknown.
+    var unknownOverlap: Outcome?
     // Work in the window includes work that started earlier and was still running in it.
     var events: [EventRecord] = []
     var total = 0.0
@@ -865,9 +867,16 @@ struct Context {
         guard let finish else {
           // An interval that began earlier and never ended is running throughout the
           // window, so it counts; only its duration is unknown. A measurement without a
-          // duration may or may not reach the window.
-          if event.kind == .begin { events.append(event) }
-          markUnknown(event)
+          // duration may or may not reach the window, so the count is unknown too.
+          if event.kind == .begin {
+            events.append(event)
+            markUnknown(event)
+          } else if unknownOverlap == nil {
+            unknownOverlap = .inconclusive(
+              "\(event.name) at \(format(event.time)) s has no duration, so it may have run into the window.",
+              window: window
+            )
+          }
           continue
         }
         guard finish > window.start else { continue }
@@ -941,6 +950,7 @@ struct Context {
         }
       }
     }
+    if let unknownOverlap { return preservingFailures(findings, unknownOverlap) }
     if let unknownDuration { return preservingFailures(findings, unknownDuration) }
     if let tooFew { return preservingFailures(findings, tooFew) }
     let summary =

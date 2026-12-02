@@ -188,8 +188,13 @@ public enum InstrumentsImport {
     let hasSourcelessRows = trace.events.contains {
       $0.name.hasPrefix("instruments.") && !isMarker($0) && $0.input["source"] == nil
     }
-    if importedBefore, hasSourcelessRows, earlierSources.count > 1 {
-      throw InstrumentsImportError.ambiguousEarlierImports(sources: earlierSources)
+    // A marker without a source came from an import that predates the field, so its rows
+    // cannot be told apart from this recording's either.
+    let hasSourcelessMarker = trace.events.contains { isMarker($0) && $0.input["source"] == nil }
+    if importedBefore, hasSourcelessRows, earlierSources.count > 1 || hasSourcelessMarker {
+      throw InstrumentsImportError.ambiguousEarlierImports(
+        sources: earlierSources + (hasSourcelessMarker ? ["an import without a source"] : [])
+      )
     }
     merged.events.removeAll { event in
       (event.name.hasPrefix("instruments.") || isMarker(event))
@@ -198,7 +203,17 @@ public enum InstrumentsImport {
     merged.artifacts.removeAll { $0.kind == "instruments" && $0.path == source }
     var imported: [EventRecord] = []
     // Rows outside the scenario would move the trace end and belong to other work.
-    let traceEnd = max(trace.frames.last?.time ?? 0, trace.events.last?.time ?? 0)
+    // The recording's own end: its last frame or event, or the end of a measurement still
+    // running after them. Rows from earlier imports do not move it.
+    let recorded = trace.events.filter { !$0.name.hasPrefix("instruments.") && !isMarker($0) }
+    let measured = recorded.compactMap { event in
+      event.kind == .measure ? event.duration.map { event.time + $0 } : nil
+    }
+    let traceEnd = max(
+      trace.frames.last?.time ?? 0,
+      recorded.map(\.time).max() ?? 0,
+      measured.max() ?? 0
+    )
     var outside = 0
     for table in tables {
       for row in table.rows {

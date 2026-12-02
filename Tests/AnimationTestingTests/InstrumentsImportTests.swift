@@ -397,3 +397,84 @@ import Testing
     #expect(Evaluator.evaluate(budget, on: merged).status == .pass)
   }
 }
+
+@Suite struct InstrumentsBoundaryReviewTests {
+  private let signposts = [
+    XCTraceSignpost(
+      time: 1_000_000_000,
+      eventType: "Begin",
+      identifier: "1",
+      name: "transition.open",
+      subsystem: "s",
+      category: "c",
+      message: "",
+      process: "Example (42)"
+    )
+  ]
+
+  private func table(startingAt start: Double) throws -> XCTraceTable {
+    let nanoseconds = UInt64(start * 1_000_000_000)
+    let xml = """
+      <trace-query-result><node><schema name="hitches"><col><mnemonic>start</mnemonic></col>\
+      <col><mnemonic>duration</mnemonic></col></schema>\
+      <row><start-time fmt="s">\(nanoseconds)</start-time><duration fmt="1 ms">1000000</duration></row>\
+      </node></trace-query-result>
+      """
+    return try XCTraceTable.parse(Data(xml.utf8))
+  }
+
+  @Test func refusesCleanupWhenALegacyMarkerHasNoSource() throws {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    builder.event("instruments.imported", .instant, at: 0.5, input: ["source": "a.trace"])
+    builder.event("instruments.imported", .instant, at: 0.5)
+    builder.event("instruments.hitches", .measure, at: 0.6, input: [:], duration: 0.01)
+    #expect(throws: InstrumentsImportError.self) {
+      try InstrumentsImport.merge(
+        into: builder.build(),
+        signposts: signposts,
+        tables: [],
+        anchor: "transition.open",
+        source: "a.trace"
+      )
+    }
+  }
+
+  @Test func keepsRowsInsideATrailingMeasurement() throws {
+    var builder = TraceBuilder()
+    builder.event("transition.open", .begin, at: 0.5)
+    builder.addFrames(count: 60) { _ in [] }
+    let last = try #require(builder.build().frames.last?.time)
+    // A measurement that runs 0.5 s past the last frame keeps the recording going.
+    builder.event("work", .measure, at: last, duration: 0.5)
+    // The row maps to 0.2 s after the last frame (anchor at 1.0 s maps to 0.5 s).
+    let merged = try InstrumentsImport.merge(
+      into: builder.build(),
+      signposts: signposts,
+      tables: [try table(startingAt: last + 0.2 + 0.5)],
+      anchor: "transition.open",
+      source: "x"
+    )
+    #expect(merged.events.contains { $0.name == "instruments.hitches" })
+  }
+}
+
+@Suite struct TwentySixthReviewTests {
+  @Test func leavesACountUnknownWhenEarlierWorkHasNoDuration() {
+    var builder = TraceBuilder()
+    builder.addFrames(count: 60) { _ in [] }
+    builder.event("instruments.hitches", .measure, at: 0.1)
+    let check = Check(
+      "count",
+      .eventBudget(
+        EventBudget(
+          name: "instruments.hitches",
+          window: TimeWindow(from: TimeAnchor(reference: .traceStart, offset: 0.3), to: .traceEnd),
+          maximumCount: 0
+        )
+      )
+    )
+    #expect(Evaluator.evaluate(check, on: builder.build()).status == .inconclusive)
+  }
+}
