@@ -236,6 +236,37 @@ probe app, parameterized closed/half-open/open cases, report attachments, and er
 and cancellation restoration checks. Keep XCTest performance metrics in XCTest tests;
 the Swift Testing adapter handles report assertions and attachments.
 
+### Collect diagnostics for an unsuccessful check
+
+Use `xctrace triage` and `xctrace show` to collect hang reports and structured call trees.
+Record with Hangs, Time Profiler, and os_signpost instruments. Import that recording
+before evaluating the trace. Use the same source path for import and diagnosis:
+
+```sh
+.build/debug/animation-testing import-instruments --trace trace.json --xctrace run.trace \
+    --anchor transition.open --subsystem com.example.app --process MyApp
+.build/debug/animation-testing evaluate --trace trace.json --suite suite.json --report-dir report
+xcrun xctrace toc run.trace
+.build/debug/animation-testing diagnose --trace trace.json --report report/report.json \
+    --xctrace run.trace --process MyApp --output-dir diagnostics
+```
+
+`diagnose` writes a Markdown hang report, a JSON call tree for each required unsuccessful
+check with a resolved window, and `manifest.json`. The manifest records check IDs, recording
+times, commands, output paths, and collection failures. The input trace and report stay unchanged.
+The command uses the matching import's clock offset, adds 100 ms of context at each edge,
+and clamps the start to zero. Set `--padding` to change the context.
+
+The default call tree is `Profile` on the `Time Profiler` track. Use `--track` and `--calltree`
+with names from `xctrace toc` for other layouts. `--process` filters hang triage only.
+For a recording of multiple processes, choose a process-specific call-tree track.
+The import and diagnostics use recording run 1.
+
+Exit 0 means the requested diagnostics were collected. It does **not** mean the checks passed.
+Exit 2 means a tool failed or a check had no attributable time window. Read the manifest and
+stderr files. Missing Hangs or Time Profiler instruments remain collection failures.
+Missing or conflicting alignment is a data error (exit 65). Use a new output directory for each run.
+
 ## Checks
 
 | Check | Judges |
@@ -287,7 +318,9 @@ suite with only optional checks passes.
 - Instruments panes are not all exportable. `xctrace export` provides tables such as
   `os-signpost`, `hitches`, `hitches-renders`, `hitches-updates`, `potential-hangs` and
   `displayed-surfaces-per-second` on a device; the Simulator recording has no hitch tables.
-  Anything without an exported table needs manual analysis in Instruments.
+  `xctrace show` also exports supported call trees, summaries, lists, and object
+  graphs. `diagnose` collects call trees and hang triage as supporting evidence. These outputs
+  do not replace geometry, hitch, or callback-gap checks.
 - On an iPhone Duo in Release, an injected 120 ms main-thread block during a Core Animation
   transition appeared as a 121 ms hang but produced no hitch inside the transition in 5 of 5
   runs. Judge main-thread stalls with hang tables or callback intervals, not with hitches alone.
