@@ -26,7 +26,8 @@
       discussion:
         "Exit codes: 0 pass, 1 fail, 2 inconclusive or unsupported, 64 usage error, 65 data error.",
       subcommands: [
-        Evaluate.self, Sync.self, Signposts.self, ImportInstruments.self, Summarize.self,
+        Evaluate.self, Sync.self, Signposts.self, ImportInstruments.self, Diagnose.self,
+        Summarize.self,
       ]
     )
   }
