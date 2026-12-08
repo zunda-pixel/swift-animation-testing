@@ -7,6 +7,8 @@ the same result without running the app again.
 
 - Module: `AnimationTesting` (iOS probe, instrumentation and checks; checks also build on macOS)
 - `AnimationTestingXCTest`: XCTest assertions, attachments and performance metrics
+- `AnimationTestingSwiftTesting`: Swift Testing issues and report attachments
+- `AnimationTestingUIAutomation`: scoped Duo hinge scenarios for UI test runners
 - `animation-testing`: macOS command for evaluating traces, aligning recordings and reading Instruments exports
 
 ## Requirements
@@ -170,6 +172,69 @@ Exit codes: 0 pass, 1 fail, 2 inconclusive or unsupported, 64 usage error, 65 da
 
 In XCTest, `AnimationXCTest.assertPasses(report)` fails for every required check that is not
 `pass`, including inconclusive and unsupported ones, and attaches the report.
+
+### Use Swift Testing
+
+Add the `AnimationTestingSwiftTesting` product to a Swift Testing test target:
+
+```swift
+import AnimationTesting
+import AnimationTestingSwiftTesting
+import Testing
+
+@Test func openingStaysAligned() throws {
+    let trace = try AnimationTrace.read(from: traceURL)
+    let report = Evaluator.evaluate(suite, on: trace)
+    AnimationSwiftTesting.expectPasses(report)
+    // Or: try AnimationSwiftTesting.expectTrace(at: traceURL, satisfies: suite)
+}
+```
+
+`expectPasses` records an error at the caller's source location for each required
+check that does not pass. Inconclusive and unsupported required checks fail too.
+Optional checks keep their existing semantics. Both text and JSON reports are attached;
+a JSON encoding failure is also recorded as an error. With `swift test`, create an
+attachment directory first and pass `--attachments-path <directory>` to keep the files.
+Xcode saves attachments in the test result bundle.
+
+### Run parameterized hinge scenarios
+
+Add `AnimationTestingUIAutomation` to a UI test target. Use it with Swift Testing or
+XCTest; the core probe does not link UI automation frameworks.
+
+```swift
+import AnimationTestingUIAutomation
+import Testing
+import XCUIAutomation
+
+@Suite(.serialized) @MainActor
+struct FoldTests {
+    @Test(arguments: [HingeAngle.halfOpen, .open])
+    func conversationKeepsItsSelection(_ angle: HingeAngle) async throws {
+        let app = XCUIApplication()
+        app.launch()
+        defer { app.terminate() }
+        try await AnimationHinge.withAngle(angle) {
+            #expect(app.staticTexts["Selected conversation"].waitForExistence(timeout: 5))
+        }
+    }
+}
+```
+
+`HingeAngle` accepts finite radians between 0 and π. `withAngle` waits for native
+angle readback before running the body and before returning. It restores the original
+angle after success, a thrown error, or cancellation. `timeout` defaults to five
+seconds for each angle change. A restoration failure preserves both errors in
+`HingeRestorationError`. A device without a hinge throws `HingeError.unavailable`.
+Closing or reopening a closed physical Duo is rejected because the original angle
+cannot be restored programmatically. Closed scenarios are supported on the simulator.
+
+Angle readback does not verify the app's layout. Wait for the expected app UI and
+then evaluate the app's probe trace. Serialize tests that share a device. See the
+[runnable Swift Testing UI example](Examples/SwiftTestingUI/README.md) for a complete
+probe app, parameterized closed/half-open/open cases, report attachments, and error
+and cancellation restoration checks. Keep XCTest performance metrics in XCTest tests;
+the Swift Testing adapter handles report assertions and attachments.
 
 ## Checks
 

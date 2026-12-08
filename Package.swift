@@ -23,6 +23,8 @@ let package = Package(
   products: [
     .library(name: "AnimationTesting", targets: ["AnimationTesting"]),
     .library(name: "AnimationTestingXCTest", targets: ["AnimationTestingXCTest"]),
+    .library(name: "AnimationTestingSwiftTesting", targets: ["AnimationTestingSwiftTesting"]),
+    .library(name: "AnimationTestingUIAutomation", targets: ["AnimationTestingUIAutomation"]),
     .executable(name: "animation-testing", targets: ["animation-testing"]),
   ],
   dependencies: [
@@ -47,6 +49,15 @@ let package = Package(
     .target(
       name: "AnimationTestingXCTest",
       dependencies: ["AnimationTesting"],
+      swiftSettings: swiftSettings
+    ),
+    .target(
+      name: "AnimationTestingSwiftTesting",
+      dependencies: ["AnimationTesting"],
+      swiftSettings: swiftSettings
+    ),
+    .target(
+      name: "AnimationTestingUIAutomation",
       swiftSettings: swiftSettings
     ),
     .executableTarget(
@@ -74,7 +85,10 @@ let package = Package(
     ),
     .testTarget(
       name: "AnimationTestingTests",
-      dependencies: ["AnimationTesting", "AnimationTestingXCTest"],
+      dependencies: [
+        "AnimationTesting", "AnimationTestingXCTest", "AnimationTestingSwiftTesting",
+        "AnimationTestingUIAutomation",
+      ],
       resources: [.copy("Fixtures")],
       swiftSettings: swiftSettings
     ),
