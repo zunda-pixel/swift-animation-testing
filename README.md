@@ -173,7 +173,7 @@ In XCTest, `AnimationXCTest.assertPasses(report)` fails for every required check
 
 ### Collect diagnostics for an unsuccessful check
 
-Xcode 27.3 adds [`xctrace triage` and structured detail exports](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_3-release-notes#Instruments).
+Use `xctrace triage` and `xctrace show` to collect hang reports and structured call trees.
 Record with Hangs, Time Profiler, and os_signpost instruments. Import that recording
 before evaluating the trace. Use the same source path for import and diagnosis:
 
@@ -253,7 +253,7 @@ suite with only optional checks passes.
 - Instruments panes are not all exportable. `xctrace export` provides tables such as
   `os-signpost`, `hitches`, `hitches-renders`, `hitches-updates`, `potential-hangs` and
   `displayed-surfaces-per-second` on a device; the Simulator recording has no hitch tables.
-  Xcode 27.3's `xctrace show` also exports supported call trees, summaries, lists, and object
+  `xctrace show` also exports supported call trees, summaries, lists, and object
   graphs. `diagnose` collects call trees and hang triage as supporting evidence. These outputs
   do not replace geometry, hitch, or callback-gap checks.
 - On an iPhone Duo in Release, an injected 120 ms main-thread block during a Core Animation

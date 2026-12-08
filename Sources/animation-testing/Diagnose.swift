@@ -6,7 +6,7 @@
 
   struct Diagnose: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-      abstract: "Collect Xcode 27.3 hang triage and call trees for unsuccessful check windows.",
+      abstract: "Collect hang triage and call trees for unsuccessful check windows.",
       discussion:
         "Import the same Instruments recording first. Diagnostics never alter the report's verdict. Exit 2 means at least one diagnostic was unavailable."
     )
