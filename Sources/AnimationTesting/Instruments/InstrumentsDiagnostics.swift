@@ -1,24 +1,31 @@
+public import NewCodable
+
+@JSONCodable
+public struct InstrumentsDiagnosticsWindow: Sendable, Equatable {
+  public var checkID: String
+  public var start: Double
+  public var end: Double
+
+  public init(checkID: String, start: Double, end: Double) {
+    self.checkID = checkID
+    self.start = start
+    self.end = end
+  }
+}
+
+@JSONCodable
+public struct InstrumentsDiagnosticsPlan: Sendable, Equatable {
+  public var source: String
+  public var windows: [InstrumentsDiagnosticsWindow]
+  /// Checks without a resolved time window cannot be attributed to a recording interval.
+  public var unresolvedChecks: [String]
+}
+
 /// Maps unsuccessful checks back to the Instruments recording's clock.
 /// Diagnostic output supplements a report; it never changes a check's status.
 public enum InstrumentsDiagnostics {
-  public struct Window: Codable, Sendable, Equatable {
-    public var checkID: String
-    public var start: Double
-    public var end: Double
-
-    public init(checkID: String, start: Double, end: Double) {
-      self.checkID = checkID
-      self.start = start
-      self.end = end
-    }
-  }
-
-  public struct Plan: Codable, Sendable, Equatable {
-    public var source: String
-    public var windows: [Window]
-    /// Checks without a resolved time window cannot be attributed to a recording interval.
-    public var unresolvedChecks: [String]
-  }
+  public typealias Window = InstrumentsDiagnosticsWindow
+  public typealias Plan = InstrumentsDiagnosticsPlan
 
   public enum PlanningError: Error, Equatable, CustomStringConvertible {
     case mismatchedScenario

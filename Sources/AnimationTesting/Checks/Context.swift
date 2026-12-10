@@ -831,7 +831,7 @@ struct Context {
     // A budget built in code bypasses decoding, which rejects negative limits.
     if let problem = spec.invalidLimit {
       return .inconclusive(
-        "\(problem.stringValue) must not be negative, so the budget cannot be judged.",
+        "\(problem) must not be negative, so the budget cannot be judged.",
         window: window
       )
     }

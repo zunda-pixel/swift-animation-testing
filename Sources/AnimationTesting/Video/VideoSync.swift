@@ -1,6 +1,9 @@
+public import NewCodable
+
 /// A change in marker visibility found in a recording.
-public struct VideoMarkerEdge: Codable, Sendable, Equatable {
-  public enum Kind: String, Codable, Sendable { case appeared, disappeared }
+@JSONCodable
+public struct VideoMarkerEdge: Sendable, Equatable {
+  public enum Kind: String, JSONEncodable, JSONDecodable, Sendable { case appeared, disappeared }
 
   public var kind: Kind
   /// Presentation time of the first frame showing the new state.

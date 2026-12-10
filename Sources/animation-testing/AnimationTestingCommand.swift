@@ -3,6 +3,7 @@
   import ArgumentParser
   import AsyncOperations
   import Foundation
+  import NewCodable
   import Retry
   import Subprocess
 
@@ -76,7 +77,7 @@
     func run() async throws {
       try await reportingDataErrors {
         let trace = try AnimationTrace.read(from: URL(fileURLWithPath: self.trace))
-        let suite = try JSONDecoder().decode(
+        let suite = try JSON.decode(
           CheckSuite.self,
           from: Data(contentsOf: URL(fileURLWithPath: self.suite))
         )
@@ -162,13 +163,7 @@
         }
         print("\(rows.count) signposts, \(intervals.count) intervals")
         if let output {
-          struct Export: Encodable {
-            var signposts: [XCTraceSignpost]
-            var intervals: [XCTraceInterval]
-          }
-          let encoder = JSONEncoder()
-          encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-          try encoder.encode(Export(signposts: rows, intervals: intervals)).write(
+          try JSON.encode(XCTraceExport(signposts: rows, intervals: intervals)).write(
             to: URL(fileURLWithPath: output)
           )
         }
@@ -285,5 +280,11 @@
         return 0
       }
     }
+  }
+  /// Signposts and intervals read from an Instruments recording.
+  @JSONEncodable
+  struct XCTraceExport {
+    var signposts: [XCTraceSignpost]
+    var intervals: [XCTraceInterval]
   }
 #endif

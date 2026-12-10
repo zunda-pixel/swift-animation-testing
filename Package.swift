@@ -35,6 +35,7 @@ let package = Package(
     .package(url: "https://github.com/mtj0928/swift-async-operations.git", from: "0.5.0"),
     .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
     .package(url: "https://github.com/swiftlang/swift-subprocess", from: "1.0.2"),
+    .package(url: "https://github.com/swiftlang/swift-serialization.git", exact: "0.0.1"),
   ],
   targets: [
     .target(
@@ -43,6 +44,7 @@ let package = Package(
         .product(name: "Algorithms", package: "swift-algorithms"),
         .product(name: "AsyncAlgorithms", package: "swift-async-algorithms"),
         .product(name: "Collections", package: "swift-collections"),
+        .product(name: "NewCodable", package: "swift-serialization"),
       ],
       swiftSettings: swiftSettings
     ),
@@ -64,6 +66,7 @@ let package = Package(
       name: "animation-testing",
       dependencies: [
         "AnimationTesting",
+        .product(name: "NewCodable", package: "swift-serialization"),
         .product(
           name: "ArgumentParser",
           package: "swift-argument-parser",
@@ -88,6 +91,7 @@ let package = Package(
       dependencies: [
         "AnimationTesting", "AnimationTestingXCTest", "AnimationTestingSwiftTesting",
         "AnimationTestingUIAutomation",
+        .product(name: "NewCodable", package: "swift-serialization"),
       ],
       resources: [.copy("Fixtures")],
       swiftSettings: swiftSettings

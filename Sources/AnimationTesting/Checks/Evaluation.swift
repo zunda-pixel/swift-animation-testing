@@ -1,4 +1,6 @@
-public enum CheckStatus: String, Codable, Sendable, Comparable {
+public import NewCodable
+
+public enum CheckStatus: String, JSONEncodable, JSONDecodable, Sendable, Comparable {
   case pass, fail, inconclusive, unsupported
 
   private var rank: Int {
@@ -13,7 +15,9 @@ public enum CheckStatus: String, Codable, Sendable, Comparable {
   public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rank < rhs.rank }
 }
 
-public struct Finding: Codable, Sendable, Equatable {
+@JSONCodable
+
+public struct Finding: Sendable, Equatable {
   public var time: Double
   public var frameIndex: Int?
   public var elementID: String?
@@ -41,7 +45,9 @@ public struct Finding: Codable, Sendable, Equatable {
   }
 }
 
-public struct CheckResult: Codable, Sendable, Equatable {
+@JSONCodable
+
+public struct CheckResult: Sendable, Equatable {
   public var id: String
   public var type: String
   public var required: Bool

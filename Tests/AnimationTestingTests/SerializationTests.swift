@@ -1,5 +1,6 @@
 import AnimationTesting
 import Foundation
+import NewCodable
 import Testing
 
 @Suite struct SerializationTests {
@@ -59,8 +60,8 @@ import Testing
         ),
       ]
     )
-    let data = try JSONEncoder().encode(suite)
-    #expect(try JSONDecoder().decode(CheckSuite.self, from: data) == suite)
+    let data = try JSON.encode(suite)
+    #expect(try JSON.decode(CheckSuite.self, from: data) == suite)
   }
 
   @Test func evaluationIsReproducibleFromASavedTrace() throws {
@@ -282,8 +283,8 @@ import Testing
     {"start": {"reference": "traceStart"}, "end": {"reference": "traceEnd"}}
     """#
 
-  private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
-    try JSONDecoder().decode(type, from: Data(json.utf8))
+  private func decode<T: JSONDecodable>(_ type: T.Type, _ json: String) throws -> T {
+    try JSON.decode(type, from: Data(json.utf8))
   }
 
   @Test func appliesInitializerDefaultsToOmittedKeys() throws {
@@ -309,7 +310,7 @@ import Testing
   }
 
   @Test func stillRequiresKeysWithoutDefaults() {
-    #expect(throws: DecodingError.self) {
+    #expect(throws: CodingError.Decoding.self) {
       try decode(ScrubProgress.self, #"{"animator": "open", "element": "pane", "edge": "minX"}"#)
     }
   }

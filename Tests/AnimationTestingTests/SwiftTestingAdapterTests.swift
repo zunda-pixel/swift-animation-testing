@@ -2,6 +2,7 @@ import AnimationTesting
 import AnimationTestingSwiftTesting
 import AnimationTestingUIAutomation
 import Foundation
+import NewCodable
 import Testing
 
 @Suite struct SwiftTestingAdapterTests {
@@ -103,7 +104,7 @@ import Testing
     withKnownIssue {
       AnimationSwiftTesting.attach(bad)
     } matching: {
-      $0.error is EncodingError
+      $0.error is CodingError.Encoding
     }
   }
 

@@ -1,7 +1,9 @@
 public import Foundation
+public import NewCodable
 
 /// The result of evaluating a suite against one trace.
-public struct Report: Codable, Sendable, Equatable {
+@JSONCodable
+public struct Report: Sendable, Equatable {
   public static let currentFormatVersion = 1
 
   public var formatVersion: Int
@@ -12,7 +14,9 @@ public struct Report: Codable, Sendable, Equatable {
   public var videoSync: VideoSyncRecord?
   public var results: [CheckResult]
   public var evidence: [Artifact]
+}
 
+extension Report {
   public init(suiteID: String, trace: AnimationTrace, results: [CheckResult], evidence: [Artifact])
   {
     formatVersion = Self.currentFormatVersion
@@ -51,9 +55,7 @@ public struct Report: Codable, Sendable, Equatable {
   }
 
   public func encoded() throws -> Data {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    return try encoder.encode(self)
+    try JSON.encode(self)
   }
 
   /// A plain-text summary listing each failure's time, element, expected and actual values.
