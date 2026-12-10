@@ -1,8 +1,10 @@
 public import Foundation
-public import NewCodable
+public import Serialization
+public import SerializationJSON
 
 /// The result of evaluating a suite against one trace.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct Report: Sendable, Equatable {
   public static let currentFormatVersion = 1
 

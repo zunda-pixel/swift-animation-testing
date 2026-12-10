@@ -1,7 +1,9 @@
-public import NewCodable
+public import Serialization
+public import SerializationJSON
 
 /// A serializable set of checks to evaluate against a trace.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct CheckSuite: Sendable, Equatable {
   public var id: String
   public var checks: [Check]
@@ -34,17 +36,18 @@ public struct Check: Sendable, Equatable {
 }
 
 /// Conditions under which a check can produce a meaningful result.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct Requirements: Sendable, Equatable {
-  public enum Device: String, JSONEncodable, JSONDecodable, Sendable {
+  public enum Device: String, JSONSerializable, JSONDeserializable, Sendable {
     case any, physical, simulator
   }
-  public enum SlowAnimations: String, JSONEncodable, JSONDecodable, Sendable {
+  public enum SlowAnimations: String, JSONSerializable, JSONDeserializable, Sendable {
     case any, disabled, enabled
   }
 
-  @CodableDefault(Requirements.Device.any) public var device: Device
-  @CodableDefault(Requirements.SlowAnimations.any) public var slowAnimations: SlowAnimations
+  @DeserializationDefault(Requirements.Device.any) public var device: Device
+  @DeserializationDefault(Requirements.SlowAnimations.any) public var slowAnimations: SlowAnimations
   public var runKind: RunKind?
   /// Requires a video alignment with at most this error, in seconds.
   public var maximumVideoSyncError: Double?
@@ -70,7 +73,7 @@ public struct Requirements: Sendable, Equatable {
 }
 
 /// The `type` value that identifies a check in suite JSON. An unknown value fails decoding.
-public enum CheckType: String, JSONEncodable, JSONDecodable, Sendable, CaseIterable {
+public enum CheckType: String, JSONSerializable, JSONDeserializable, Sendable, CaseIterable {
   case relativePosition
   case continuity
   case visibility
@@ -118,9 +121,10 @@ public enum CheckKind: Sendable, Equatable {
 // MARK: - Time windows
 
 /// A point in a trace, relative to the trace bounds or to an event.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct TimeAnchor: Sendable, Equatable {
-  public enum Reference: String, JSONEncodable, JSONDecodable, Sendable {
+  public enum Reference: String, JSONSerializable, JSONDeserializable, Sendable {
     case traceStart, traceEnd, event
   }
 
@@ -128,8 +132,8 @@ public struct TimeAnchor: Sendable, Equatable {
   public var event: String?
   public var kind: EventRecord.Kind?
   /// Zero-based occurrence. Negative values count from the last occurrence.
-  @CodableDefault(0) public var occurrence: Int
-  @CodableDefault(0.0) public var offset: Double
+  @DeserializationDefault(0) public var occurrence: Int
+  @DeserializationDefault(0.0) public var offset: Double
 
   public init(
     reference: Reference,
@@ -165,7 +169,9 @@ public struct TimeAnchor: Sendable, Equatable {
 
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 public struct TimeWindow: Sendable, Equatable {
   public var start: TimeAnchor
   public var end: TimeAnchor
@@ -219,7 +225,7 @@ extension Visibility: SampledGeometryCheck {}
 extension NoOverlap: SampledGeometryCheck {}
 extension Quiescence: SampledGeometryCheck {}
 
-public enum Edge: String, JSONEncodable, JSONDecodable, Sendable {
+public enum Edge: String, JSONSerializable, JSONDeserializable, Sendable {
   case minX, maxX, midX, minY, maxY, midY, width, height
 
   public func value(of rect: Rect) -> Double {
@@ -238,7 +244,9 @@ public enum Edge: String, JSONEncodable, JSONDecodable, Sendable {
 
 // MARK: - Check payloads
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 public enum RelativePositionExpected: Sendable, Equatable {
   /// The distance at the last frame in the window where both are observed.
   case final
@@ -248,7 +256,8 @@ public enum RelativePositionExpected: Sendable, Equatable {
 }
 
 /// Keeps the distance between two edges constant, for example a title that follows its pane.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct RelativePosition: Sendable, Equatable {
   public typealias Expected = RelativePositionExpected
 
@@ -256,12 +265,12 @@ public struct RelativePosition: Sendable, Equatable {
   public var subjectEdge: Edge
   public var reference: String
   public var referenceEdge: Edge
-  @CodableDefault(RelativePosition.Expected.final) public var expected: Expected
+  @DeserializationDefault(RelativePosition.Expected.final) public var expected: Expected
   public var tolerance: Double
   public var window: TimeWindow
   /// Fraction of frames in the window that must observe both elements.
-  @CodableDefault(0.9) public var minimumCoverage: Double
-  @CodableDefault(3) public var minimumFrames: Int
+  @DeserializationDefault(0.9) public var minimumCoverage: Double
+  @DeserializationDefault(3) public var minimumFrames: Int
 
   /// Longest interval without a sample inside the window that still counts as observed;
   /// `nil` uses ``defaultMaximumSamplingGap``.
@@ -298,7 +307,8 @@ extension RelativePosition {
 
 /// Flags position changes faster than the allowed speed. A spring overshoot that
 /// moves within the allowed speed passes.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct Continuity: Sendable, Equatable {
   public var elements: ElementSelector
   public var edge: Edge
@@ -307,8 +317,8 @@ public struct Continuity: Sendable, Equatable {
   /// Allowed change per step regardless of elapsed time, in points.
   public var allowance: Double
   public var window: TimeWindow
-  @CodableDefault(0.9) public var minimumCoverage: Double
-  @CodableDefault(3) public var minimumFrames: Int
+  @DeserializationDefault(0.9) public var minimumCoverage: Double
+  @DeserializationDefault(3) public var minimumFrames: Int
 
   /// Longest interval without a sample inside the window that still counts as observed;
   /// `nil` uses ``defaultMaximumSamplingGap``.
@@ -340,23 +350,24 @@ extension Continuity {
 }
 
 /// Elements present at the start of the window stay visible and unclipped through it.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct Visibility: Sendable, Equatable {
-  public enum Axes: String, JSONEncodable, JSONDecodable, Sendable {
+  public enum Axes: String, JSONSerializable, JSONDeserializable, Sendable {
     case both, horizontal, vertical
   }
 
   public var elements: ElementSelector
   public var window: TimeWindow
-  @CodableDefault(0.99) public var minimumOpacity: Double
+  @DeserializationDefault(0.99) public var minimumOpacity: Double
   /// Element that must contain the subject, or `window` for the window bounds.
   public var container: String?
   /// Axes along which containment is required; `nil` means both. Scrolling content may extend vertically.
   public var containerAxes: Axes?
-  @CodableDefault(0.5) public var tolerance: Double
+  @DeserializationDefault(0.5) public var tolerance: Double
   /// Fraction of `notFound` observations treated as tracking failure rather than disappearance.
-  @CodableDefault(0.1) public var maximumNotFoundFraction: Double
-  @CodableDefault(3) public var minimumFrames: Int
+  @DeserializationDefault(0.1) public var maximumNotFoundFraction: Double
+  @DeserializationDefault(3) public var minimumFrames: Int
 
   /// Longest interval without a sample inside the window that still counts as observed;
   /// `nil` uses ``defaultMaximumSamplingGap``.
@@ -389,13 +400,15 @@ extension Visibility {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 public struct NoOverlap: Sendable, Equatable {
   public var elements: ElementSelector
   public var window: TimeWindow
   /// Overlap along both axes below this many points is ignored.
-  @CodableDefault(0.5) public var tolerance: Double
-  @CodableDefault(3) public var minimumFrames: Int
+  @DeserializationDefault(0.5) public var tolerance: Double
+  @DeserializationDefault(3) public var minimumFrames: Int
 
   /// Longest interval without a sample inside the window that still counts as observed;
   /// `nil` uses ``defaultMaximumSamplingGap``.
@@ -420,12 +433,14 @@ extension NoOverlap {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 public struct ElementExpectation: Sendable, Equatable {
   public var id: String
   public var visible: Bool?
   public var frame: Rect?
-  @CodableDefault(1.0) public var tolerance: Double
+  @DeserializationDefault(1.0) public var tolerance: Double
 
   public init(id: String, visible: Bool? = nil, frame: Rect? = nil, tolerance: Double = 1) {
     self.id = id
@@ -436,15 +451,16 @@ public struct ElementExpectation: Sendable, Equatable {
 }
 
 /// App state and element geometry at a point in time, typically after an interruption settles.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct FinalState: Sendable, Equatable {
   public var at: TimeAnchor
   /// Name of the state events to read.
-  @CodableDefault("state") public var stateEvent: String
-  @CodableDefault([String: String]()) public var state: [String: String]
-  @CodableDefault([ElementExpectation]()) public var elements: [ElementExpectation]
+  @DeserializationDefault("state") public var stateEvent: String
+  @DeserializationDefault([String: String]()) public var state: [String: String]
+  @DeserializationDefault([ElementExpectation]()) public var elements: [ElementExpectation]
   /// The state must be unchanged for this long before `at`, so a late completion is caught.
-  @CodableDefault(0.0) public var stableFor: Double
+  @DeserializationDefault(0.0) public var stableFor: Double
   /// Oldest sample that can stand for the geometry at `at`; `nil` uses
   /// ``defaultMaximumSamplingGap``.
   public var maximumSampleAge: Double?
@@ -467,7 +483,7 @@ extension FinalState {
 }
 
 /// Limits how often and how long named work runs, and flags repeated work with identical inputs.
-@JSONEncodable
+@JSONSerializable
 public struct EventBudget: Sendable, Equatable {
   public var name: ElementSelector
   public var window: TimeWindow
@@ -509,13 +525,14 @@ public struct EventBudget: Sendable, Equatable {
 }
 
 /// Nothing named runs, and nothing tracked moves, inside the window.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct Quiescence: Sendable, Equatable {
-  @CodableDefault([ElementSelector]()) public var events: [ElementSelector]
+  @DeserializationDefault([ElementSelector]()) public var events: [ElementSelector]
   public var stillElements: ElementSelector?
-  @CodableDefault(0.5) public var tolerance: Double
+  @DeserializationDefault(0.5) public var tolerance: Double
   public var window: TimeWindow
-  @CodableDefault(3) public var minimumFrames: Int
+  @DeserializationDefault(3) public var minimumFrames: Int
 
   /// Longest interval without a sample inside the window that still counts as observed;
   /// `nil` uses ``defaultMaximumSamplingGap``.
@@ -544,14 +561,15 @@ extension Quiescence {
 
 /// Main-thread display-link callback intervals. A long interval shows the main
 /// thread did not run; it is not a measurement of displayed-frame hitches.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct CallbackGaps: Sendable, Equatable {
   public var window: TimeWindow
   public var maximumInterval: Double
   /// Also judges the interval that ends at the first frame in the window, which
   /// starts before the window and may belong to earlier work.
   public var includesPrecedingInterval: Bool?
-  @CodableDefault(3) public var minimumFrames: Int
+  @DeserializationDefault(3) public var minimumFrames: Int
 }
 
 extension CallbackGaps {
@@ -571,9 +589,10 @@ extension CallbackGaps {
 /// Element positions sampled after setting a paused animator's `fractionComplete`
 /// follow the animator's progress mapping: linear when `scrubsLinearly` is true,
 /// otherwise the timing curve.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct ScrubProgress: Sendable, Equatable {
-  public enum SamplePoint: String, JSONEncodable, JSONDecodable, Sendable {
+  public enum SamplePoint: String, JSONSerializable, JSONDeserializable, Sendable {
     case immediate = "frameImmediate"
     case afterFlush = "frameAfterFlush"
     case nextCommit = "frameNextCommit"
@@ -582,9 +601,9 @@ public struct ScrubProgress: Sendable, Equatable {
   public var animator: String
   public var element: String
   public var edge: Edge
-  @CodableDefault(ScrubProgress.SamplePoint.nextCommit) public var samplePoint: SamplePoint
+  @DeserializationDefault(ScrubProgress.SamplePoint.nextCommit) public var samplePoint: SamplePoint
   /// Cubic Bézier control points x1, y1, x2, y2 of the animator's curve.
-  @CodableDefault(ScrubProgress.easeInOut) public var curve: [Double]
+  @DeserializationDefault(ScrubProgress.easeInOut) public var curve: [Double]
   public var tolerance: Double
 
   public init(
@@ -607,19 +626,22 @@ public struct ScrubProgress: Sendable, Equatable {
   public static let linear = [0, 0, 1, 1]
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 public struct EventSequenceMatcher: Sendable, Equatable {
   public var name: String
-  @CodableDefault([String: String]()) public var input: [String: String]
+  @DeserializationDefault([String: String]()) public var input: [String: String]
 }
 
 /// Events appear in this order. Other events may come between them.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct EventSequence: Sendable, Equatable {
   public typealias Matcher = EventSequenceMatcher
 
   public var expected: [Matcher]
-  @CodableDefault(TimeWindow.wholeTrace) public var window: TimeWindow
+  @DeserializationDefault(TimeWindow.wholeTrace) public var window: TimeWindow
 }
 
 extension EventSequence.Matcher {
@@ -636,10 +658,12 @@ extension EventSequence {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 public struct IntervalDuration: Sendable, Equatable {
   public var name: String
-  @CodableDefault(0) public var occurrence: Int
+  @DeserializationDefault(0) public var occurrence: Int
   public var maximum: Double?
   public var minimum: Double?
 

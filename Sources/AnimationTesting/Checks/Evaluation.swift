@@ -1,6 +1,7 @@
-public import NewCodable
+public import Serialization
+public import SerializationJSON
 
-public enum CheckStatus: String, JSONEncodable, JSONDecodable, Sendable, Comparable {
+public enum CheckStatus: String, JSONSerializable, JSONDeserializable, Sendable, Comparable {
   case pass, fail, inconclusive, unsupported
 
   private var rank: Int {
@@ -15,7 +16,9 @@ public enum CheckStatus: String, JSONEncodable, JSONDecodable, Sendable, Compara
   public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rank < rhs.rank }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct Finding: Sendable, Equatable {
   public var time: Double
@@ -45,7 +48,9 @@ public struct Finding: Sendable, Equatable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct CheckResult: Sendable, Equatable {
   public var id: String

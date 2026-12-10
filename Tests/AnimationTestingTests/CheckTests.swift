@@ -1,6 +1,7 @@
 import AnimationTesting
 import Foundation
-import NewCodable
+import Serialization
+import SerializationJSON
 import Testing
 
 private let openWindow = TimeWindow(
@@ -599,7 +600,7 @@ private func openTrace(
 
   @Test func rejectsAnUnknownCheckType() {
     let json = Data(#"{"id": "s", "checks": [{"id": "x", "type": "teleport"}]}"#.utf8)
-    #expect(throws: CodingError.Decoding.self) { try JSON.decode(CheckSuite.self, from: json) }
+    #expect(throws: DeserializationError.self) { try JSON.decode(CheckSuite.self, from: json) }
   }
 }
 
@@ -1287,7 +1288,7 @@ private func openTrace(
        "end": {"reference": "traceEnd", "offset": 0, "occurrence": 0}},
        "maximumCount": -1, "minimumCount": 0}
       """#
-    #expect(throws: CodingError.Decoding.self) {
+    #expect(throws: DeserializationError.self) {
       try JSON.decode(EventBudget.self, from: Data(json.utf8))
     }
   }

@@ -3,7 +3,8 @@
   import ArgumentParser
   import AsyncOperations
   import Foundation
-  import NewCodable
+  import Serialization
+  import SerializationJSON
   import Retry
   import Subprocess
 
@@ -282,7 +283,7 @@
     }
   }
   /// Signposts and intervals read from an Instruments recording.
-  @JSONEncodable
+  @JSONSerializable
   struct XCTraceExport {
     var signposts: [XCTraceSignpost]
     var intervals: [XCTraceInterval]

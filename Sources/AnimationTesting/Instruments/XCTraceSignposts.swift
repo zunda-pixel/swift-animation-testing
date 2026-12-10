@@ -1,9 +1,11 @@
 internal import Algorithms
 public import Foundation
-public import NewCodable
+public import Serialization
+public import SerializationJSON
 
 /// A signpost row read from `xctrace export` of the `os-signpost` table.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct XCTraceSignpost: Sendable, Equatable {
   /// Nanoseconds since the start of the Instruments run.
   public var time: UInt64
@@ -37,8 +39,8 @@ public struct XCTraceSignpost: Sendable, Equatable {
   }
 }
 
-@JSONCodable
-
+@JSONSerializable
+@JSONDeserializable
 public struct XCTraceInterval: Sendable, Equatable {
   public var name: String
   public var message: String

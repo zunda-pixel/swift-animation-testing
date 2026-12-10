@@ -1,6 +1,7 @@
 import AnimationTesting
 import Foundation
-import NewCodable
+import Serialization
+import SerializationJSON
 import Testing
 
 @Suite struct SerializationTests {
@@ -283,7 +284,7 @@ import Testing
     {"start": {"reference": "traceStart"}, "end": {"reference": "traceEnd"}}
     """#
 
-  private func decode<T: JSONDecodable>(_ type: T.Type, _ json: String) throws -> T {
+  private func decode<T: JSONDeserializable>(_ type: T.Type, _ json: String) throws -> T {
     try JSON.decode(type, from: Data(json.utf8))
   }
 
@@ -310,7 +311,7 @@ import Testing
   }
 
   @Test func stillRequiresKeysWithoutDefaults() {
-    #expect(throws: CodingError.Decoding.self) {
+    #expect(throws: DeserializationError.self) {
       try decode(ScrubProgress.self, #"{"animator": "open", "element": "pane", "edge": "minX"}"#)
     }
   }

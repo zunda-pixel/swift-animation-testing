@@ -2,7 +2,8 @@ import AnimationTesting
 import AnimationTestingSwiftTesting
 import AnimationTestingUIAutomation
 import Foundation
-import NewCodable
+import Serialization
+import SerializationJSON
 import Testing
 
 @Suite struct SwiftTestingAdapterTests {
@@ -104,7 +105,7 @@ import Testing
     withKnownIssue {
       AnimationSwiftTesting.attach(bad)
     } matching: {
-      $0.error is CodingError.Encoding
+      $0.error is SerializationError
     }
   }
 

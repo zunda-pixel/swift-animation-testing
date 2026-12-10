@@ -1,5 +1,6 @@
 public import Foundation
-public import NewCodable
+internal import Serialization
+public import SerializationJSON
 
 public enum TraceError: Error, Equatable, CustomStringConvertible {
   case unsupportedFormatVersion(Int)
@@ -16,7 +17,7 @@ public enum TraceError: Error, Equatable, CustomStringConvertible {
 }
 
 extension AnimationTrace {
-  @JSONDecodable
+  @JSONDeserializable
   struct VersionProbe { var formatVersion: Int }
 
   public func encoded() throws -> Data {

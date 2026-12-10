@@ -1,6 +1,9 @@
-public import NewCodable
+public import Serialization
+public import SerializationJSON
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 public struct InstrumentsDiagnosticsWindow: Sendable, Equatable {
   public var checkID: String
   public var start: Double
@@ -13,7 +16,9 @@ public struct InstrumentsDiagnosticsWindow: Sendable, Equatable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 public struct InstrumentsDiagnosticsPlan: Sendable, Equatable {
   public var source: String
   public var windows: [InstrumentsDiagnosticsWindow]

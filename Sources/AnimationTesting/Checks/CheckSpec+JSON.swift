@@ -1,20 +1,24 @@
-public import NewCodable
+public import Serialization
+public import SerializationJSON
 
 // MARK: - Check
 
 /// The fields a check stores beside its payload. Omitted fields take the initializer's defaults.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 struct CheckHeader {
   var id: String
-  @CodableDefault(true) var required: Bool
-  @CodableDefault(Requirements()) var requirements: Requirements
+  @DeserializationDefault(true) var required: Bool
+  @DeserializationDefault(Requirements()) var requirements: Requirements
   var type: CheckType
 }
 
 /// A check is one JSON object: its header fields and its payload's fields side by side,
 /// identified by `type`.
-extension Check: JSONEncodable {
-  public func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
+extension Check: JSONSerializable {
+  public func serialize<S: JSONSerializerProtocol & ~Copyable & ~Escapable>(
+    to serializer: consuming S
+  ) throws(SerializationError) {
     let header = CheckHeader(
       id: id,
       required: required,
@@ -22,15 +26,15 @@ extension Check: JSONEncodable {
       type: kind.type
     )
     let fields = try JSONFields.of(header) + kind.payloadFields()
-    try encoder.encode(JSONPrimitive.dictionary(fields))
+    try serializer.serialize(JSONPrimitive.dictionary(fields))
   }
 }
 
-extension Check: JSONDecodable {
-  public static func decode(
-    from decoder: inout some JSONDecoderProtocol & ~Escapable
-  ) throws(CodingError.Decoding) -> Check {
-    let object = try decoder.decode(JSONPrimitive.self)
+extension Check: JSONDeserializable {
+  public static func deserialize<D: JSONDeserializerProtocol & ~Copyable & ~Escapable>(
+    from deserializer: consuming D
+  ) throws(DeserializationError) -> Check {
+    let object = try deserializer.deserialize(JSONPrimitive.self)
     let header = try JSONFields.decode(CheckHeader.self, from: object)
     let kind = try CheckKind(type: header.type, object: object)
     return Check(header.id, required: header.required, requirements: header.requirements, kind)
@@ -38,7 +42,7 @@ extension Check: JSONDecodable {
 }
 
 extension CheckKind {
-  init(type: CheckType, object: JSONPrimitive) throws(CodingError.Decoding) {
+  init(type: CheckType, object: JSONPrimitive) throws(DeserializationError) {
     self =
       switch type {
       case .relativePosition: .relativePosition(try JSONFields.decode(from: object))
@@ -55,7 +59,7 @@ extension CheckKind {
       }
   }
 
-  func payloadFields() throws(CodingError.Encoding) -> [(key: String, value: JSONPrimitive)] {
+  func payloadFields() throws(SerializationError) -> [(key: String, value: JSONPrimitive)] {
     switch self {
     case .relativePosition(let value): try JSONFields.of(value)
     case .continuity(let value): try JSONFields.of(value)
@@ -76,51 +80,54 @@ extension CheckKind {
 /// several values can share one object.
 enum JSONFields {
   static func of(
-    _ value: some JSONEncodable
-  ) throws(CodingError.Encoding) -> [(key: String, value: JSONPrimitive)] {
-    let primitive = try NewJSONEncoder().encode(value) { bytes throws(CodingError.Encoding) in
+    _ value: some JSONSerializable
+  ) throws(SerializationError) -> [(key: String, value: JSONPrimitive)] {
+    let primitive = try JSONSerializer().serialize(value) { bytes throws(SerializationError) in
       do {
-        return try NewJSONDecoder().decode(JSONPrimitive.self, from: bytes)
+        return try JSONDeserializer().deserialize(JSONPrimitive.self, from: bytes)
       } catch {
-        throw CodingError.invalidEncodedValue(valueDescription: String(describing: error))
+        throw SerializationError.invalidSerializedValue(valueDescription: String(describing: error))
       }
     }
     guard case .dictionary(let fields) = primitive else {
-      throw CodingError.invalidEncodedValue(valueDescription: "\(type(of: value)) is not an object")
+      throw SerializationError.invalidSerializedValue(
+        valueDescription: "\(type(of: value)) is not an object"
+      )
     }
     return fields
   }
 
-  static func decode<T: JSONDecodable>(
+  static func decode<T: JSONDeserializable>(
     _ type: T.Type = T.self,
     from object: JSONPrimitive
-  ) throws(CodingError.Decoding) -> T {
-    var decoder = JSONPrimitiveDecoder(value: object)
-    return try T.decode(from: &decoder)
+  ) throws(DeserializationError) -> T {
+    try T.deserialize(from: JSONPrimitiveDeserializer(value: object))
   }
 }
 
 // MARK: - Element selector
 
 /// A selector is stored as its pattern string.
-extension ElementSelector: JSONEncodable {
-  public func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-    try encoder.encode(pattern)
+extension ElementSelector: JSONSerializable {
+  public func serialize<S: JSONSerializerProtocol & ~Copyable & ~Escapable>(
+    to serializer: consuming S
+  ) throws(SerializationError) {
+    try serializer.serialize(pattern)
   }
 }
 
-extension ElementSelector: JSONDecodable {
-  public static func decode(
-    from decoder: inout some JSONDecoderProtocol & ~Escapable
-  ) throws(CodingError.Decoding) -> ElementSelector {
-    ElementSelector(try decoder.decode(String.self))
+extension ElementSelector: JSONDeserializable {
+  public static func deserialize<D: JSONDeserializerProtocol & ~Copyable & ~Escapable>(
+    from deserializer: consuming D
+  ) throws(DeserializationError) -> ElementSelector {
+    ElementSelector(try deserializer.deserialize(String.self))
   }
 }
 
 // MARK: - Event budget
 
 /// The stored fields of an event budget, read before its limits are validated.
-@JSONDecodable
+@JSONDeserializable
 struct EventBudgetFields {
   var name: ElementSelector
   var window: TimeWindow
@@ -128,15 +135,15 @@ struct EventBudgetFields {
   var maximumTotalDuration: Double?
   var identityKeys: [String]?
   var maximumDuplicates: Int?
-  @CodableDefault(0) var minimumCount: Int
+  @DeserializationDefault(0) var minimumCount: Int
 }
 
 /// Decoding rejects a negative limit, which no amount of work can satisfy.
-extension EventBudget: JSONDecodable {
-  public static func decode(
-    from decoder: inout some JSONDecoderProtocol & ~Escapable
-  ) throws(CodingError.Decoding) -> EventBudget {
-    let fields = try decoder.decode(EventBudgetFields.self)
+extension EventBudget: JSONDeserializable {
+  public static func deserialize<D: JSONDeserializerProtocol & ~Copyable & ~Escapable>(
+    from deserializer: consuming D
+  ) throws(DeserializationError) -> EventBudget {
+    let fields = try deserializer.deserialize(EventBudgetFields.self)
     let budget = EventBudget(
       name: fields.name,
       window: fields.window,
@@ -147,7 +154,7 @@ extension EventBudget: JSONDecodable {
       minimumCount: fields.minimumCount
     )
     if let problem = budget.invalidLimit {
-      throw CodingError.dataCorrupted(debugDescription: "\(problem) must not be negative.")
+      throw DeserializationError.dataCorrupted(debugDescription: "\(problem) must not be negative.")
     }
     return budget
   }

@@ -2,11 +2,13 @@
   import AnimationTesting
   import ArgumentParser
   import Foundation
-  import NewCodable
+  import Serialization
+  import SerializationJSON
   import Subprocess
 
   /// One `xctrace` run made for a check window.
-  @JSONCodable
+  @JSONSerializable
+  @JSONDeserializable
   struct DiagnoseDiagnostic {
     var checkID: String?
     var arguments: [String]
@@ -17,7 +19,8 @@
   }
 
   /// The diagnostics written beside a report.
-  @JSONCodable
+  @JSONSerializable
+  @JSONDeserializable
   struct DiagnoseManifest {
     var trace: String
     var report: String

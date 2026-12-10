@@ -1,5 +1,6 @@
-public import NewCodable
 internal import OrderedCollections
+public import Serialization
+public import SerializationJSON
 
 /// A serializable record of one scenario run.
 ///
@@ -8,7 +9,8 @@ internal import OrderedCollections
 /// read from `CALayer.presentation()` unless an observation says otherwise.
 /// Presentation values are the render tree's model of the animation. They are not
 /// proof of what reached the display; use ``VideoSync`` evidence for that.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct AnimationTrace: Sendable, Equatable {
   public static let currentFormatVersion = 1
 
@@ -63,14 +65,16 @@ public struct AnimationTrace: Sendable, Equatable {
   }
 }
 
-public enum RunKind: String, JSONEncodable, JSONDecodable, Sendable {
+public enum RunKind: String, JSONSerializable, JSONDeserializable, Sendable {
   /// Geometry sampling and events. Not suitable for performance judgments.
   case functional
   /// Events and signposts only, without geometry sampling.
   case performance
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct ScenarioRecord: Sendable, Equatable {
   public var id: String
@@ -92,7 +96,9 @@ public struct ScenarioRecord: Sendable, Equatable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct StepRecord: Sendable, Equatable {
   public var action: String
@@ -107,8 +113,9 @@ public struct StepRecord: Sendable, Equatable {
 }
 
 /// A value whose availability is explicit, so missing data never reads as a default.
-@JSONCodable
-public enum Observed<Value: JSONEncodable & JSONDecodable & Sendable & Equatable>: Sendable,
+@JSONSerializable
+@JSONDeserializable
+public enum Observed<Value: JSONSerializable & JSONDeserializable & Sendable & Equatable>: Sendable,
   Equatable
 {
   case value(Value)
@@ -120,7 +127,9 @@ public enum Observed<Value: JSONEncodable & JSONDecodable & Sendable & Equatable
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct EnvironmentRecord: Sendable, Equatable {
   public var appBundleID: String
@@ -188,9 +197,10 @@ public struct EnvironmentRecord: Sendable, Equatable {
 
 /// Slow Animations has no public query API. The probe measures how fast a
 /// calibration animation advances on the render clock.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct SlowAnimationsRecord: Sendable, Equatable {
-  public enum State: String, JSONEncodable, JSONDecodable, Sendable {
+  public enum State: String, JSONSerializable, JSONDeserializable, Sendable {
     case enabled, disabled, unknown
   }
 
@@ -206,7 +216,9 @@ public struct SlowAnimationsRecord: Sendable, Equatable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct SamplingRecord: Sendable, Equatable {
   /// Where in the frame samples are read, for example `display-link` or `after-commit`.
@@ -239,7 +251,9 @@ public struct SamplingRecord: Sendable, Equatable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct Size: Sendable, Equatable, Hashable {
   public var width: Double
@@ -251,7 +265,9 @@ public struct Size: Sendable, Equatable, Hashable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct Rect: Sendable, Equatable, Hashable {
   public var x: Double
@@ -285,7 +301,8 @@ public struct Rect: Sendable, Equatable, Hashable {
 
 /// One sampling callback. `time` is the display link's `timestamp`, and
 /// `targetTime` is the time the next frame is expected to be displayed.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct FrameRecord: Sendable, Equatable {
   public var index: Int
   public var time: Double
@@ -314,10 +331,12 @@ public struct FrameRecord: Sendable, Equatable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct ElementObservation: Sendable, Equatable {
-  public enum Status: String, JSONEncodable, JSONDecodable, Sendable {
+  public enum Status: String, JSONSerializable, JSONDeserializable, Sendable {
     /// Geometry was read.
     case observed
     /// The resolver returned no element. Could be a tracking failure.
@@ -356,10 +375,12 @@ public struct ElementObservation: Sendable, Equatable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct EventRecord: Sendable, Equatable {
-  public enum Kind: String, JSONEncodable, JSONDecodable, Sendable {
+  public enum Kind: String, JSONSerializable, JSONDeserializable, Sendable {
     case instant
     case begin
     case end
@@ -394,7 +415,9 @@ public struct EventRecord: Sendable, Equatable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct ObservationGap: Sendable, Equatable {
   public var start: Double
@@ -411,7 +434,8 @@ public struct ObservationGap: Sendable, Equatable {
 }
 
 /// A visual marker shown so a recording can be aligned with the trace.
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 public struct SyncMarker: Sendable, Equatable {
   public var name: String
   /// Probe time when the marker became visible in the model tree.
@@ -432,7 +456,9 @@ public struct SyncMarker: Sendable, Equatable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct VideoSyncRecord: Sendable, Equatable {
   public var videoPath: String
@@ -463,10 +489,12 @@ public struct VideoSyncRecord: Sendable, Equatable {
   public func videoTime(forTraceTime time: Double) -> Double { time - offset }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct Completion: Sendable, Equatable {
-  public enum Status: String, JSONEncodable, JSONDecodable, Sendable {
+  public enum Status: String, JSONSerializable, JSONDeserializable, Sendable {
     case finished, timedOut, cancelled
   }
 
@@ -479,7 +507,9 @@ public struct Completion: Sendable, Equatable {
   }
 }
 
-@JSONCodable
+@JSONSerializable
+
+@JSONDeserializable
 
 public struct Artifact: Sendable, Equatable {
   public var kind: String
