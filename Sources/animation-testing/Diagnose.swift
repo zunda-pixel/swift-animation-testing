@@ -59,7 +59,7 @@
     func run() async throws {
       try await reportingDataErrors {
         let input = try AnimationTrace.read(from: URL(fileURLWithPath: trace))
-        let evaluated = try JSON.decode(
+        let evaluated = try JSONDeserializer().deserialize(
           Report.self,
           from: Data(contentsOf: URL(fileURLWithPath: report))
         )
@@ -142,7 +142,7 @@
             )
           }
         }
-        try JSON.encode(
+        try JSONSerializer().serialize(
           DiagnoseManifest(
             trace: trace,
             report: report,

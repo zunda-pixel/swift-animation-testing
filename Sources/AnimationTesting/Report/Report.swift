@@ -57,7 +57,7 @@ extension Report {
   }
 
   public func encoded() throws -> Data {
-    try JSON.encode(self)
+    try JSONSerializer().serialize(self)
   }
 
   /// A plain-text summary listing each failure's time, element, expected and actual values.

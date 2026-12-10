@@ -21,13 +21,13 @@ extension AnimationTrace {
   struct VersionProbe { var formatVersion: Int }
 
   public func encoded() throws -> Data {
-    try JSON.encode(self)
+    try JSONSerializer().serialize(self)
   }
 
   public static func decode(_ data: Data) throws -> AnimationTrace {
     let version: Int
     do {
-      version = try JSON.decode(VersionProbe.self, from: data).formatVersion
+      version = try JSONDeserializer().deserialize(VersionProbe.self, from: data).formatVersion
     } catch {
       throw TraceError.malformed("missing formatVersion")
     }
@@ -35,7 +35,7 @@ extension AnimationTrace {
       throw TraceError.unsupportedFormatVersion(version)
     }
     do {
-      return try JSON.decode(AnimationTrace.self, from: data)
+      return try JSONDeserializer().deserialize(AnimationTrace.self, from: data)
     } catch {
       throw TraceError.malformed(String(describing: error))
     }

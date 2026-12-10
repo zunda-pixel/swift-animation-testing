@@ -46,8 +46,8 @@ public struct Requirements: Sendable, Equatable {
     case any, disabled, enabled
   }
 
-  @DeserializationDefault(Requirements.Device.any) public var device: Device
-  @DeserializationDefault(Requirements.SlowAnimations.any) public var slowAnimations: SlowAnimations
+  public var device: Device = .any
+  public var slowAnimations: SlowAnimations = .any
   public var runKind: RunKind?
   /// Requires a video alignment with at most this error, in seconds.
   public var maximumVideoSyncError: Double?
@@ -132,8 +132,8 @@ public struct TimeAnchor: Sendable, Equatable {
   public var event: String?
   public var kind: EventRecord.Kind?
   /// Zero-based occurrence. Negative values count from the last occurrence.
-  @DeserializationDefault(0) public var occurrence: Int
-  @DeserializationDefault(0.0) public var offset: Double
+  public var occurrence: Int = 0
+  public var offset: Double = 0
 
   public init(
     reference: Reference,
@@ -265,12 +265,12 @@ public struct RelativePosition: Sendable, Equatable {
   public var subjectEdge: Edge
   public var reference: String
   public var referenceEdge: Edge
-  @DeserializationDefault(RelativePosition.Expected.final) public var expected: Expected
+  public var expected: Expected = .final
   public var tolerance: Double
   public var window: TimeWindow
   /// Fraction of frames in the window that must observe both elements.
-  @DeserializationDefault(0.9) public var minimumCoverage: Double
-  @DeserializationDefault(3) public var minimumFrames: Int
+  public var minimumCoverage: Double = 0.9
+  public var minimumFrames: Int = 3
 
   /// Longest interval without a sample inside the window that still counts as observed;
   /// `nil` uses ``defaultMaximumSamplingGap``.
@@ -317,8 +317,8 @@ public struct Continuity: Sendable, Equatable {
   /// Allowed change per step regardless of elapsed time, in points.
   public var allowance: Double
   public var window: TimeWindow
-  @DeserializationDefault(0.9) public var minimumCoverage: Double
-  @DeserializationDefault(3) public var minimumFrames: Int
+  public var minimumCoverage: Double = 0.9
+  public var minimumFrames: Int = 3
 
   /// Longest interval without a sample inside the window that still counts as observed;
   /// `nil` uses ``defaultMaximumSamplingGap``.
@@ -359,15 +359,15 @@ public struct Visibility: Sendable, Equatable {
 
   public var elements: ElementSelector
   public var window: TimeWindow
-  @DeserializationDefault(0.99) public var minimumOpacity: Double
+  public var minimumOpacity: Double = 0.99
   /// Element that must contain the subject, or `window` for the window bounds.
   public var container: String?
   /// Axes along which containment is required; `nil` means both. Scrolling content may extend vertically.
   public var containerAxes: Axes?
-  @DeserializationDefault(0.5) public var tolerance: Double
+  public var tolerance: Double = 0.5
   /// Fraction of `notFound` observations treated as tracking failure rather than disappearance.
-  @DeserializationDefault(0.1) public var maximumNotFoundFraction: Double
-  @DeserializationDefault(3) public var minimumFrames: Int
+  public var maximumNotFoundFraction: Double = 0.1
+  public var minimumFrames: Int = 3
 
   /// Longest interval without a sample inside the window that still counts as observed;
   /// `nil` uses ``defaultMaximumSamplingGap``.
@@ -407,8 +407,8 @@ public struct NoOverlap: Sendable, Equatable {
   public var elements: ElementSelector
   public var window: TimeWindow
   /// Overlap along both axes below this many points is ignored.
-  @DeserializationDefault(0.5) public var tolerance: Double
-  @DeserializationDefault(3) public var minimumFrames: Int
+  public var tolerance: Double = 0.5
+  public var minimumFrames: Int = 3
 
   /// Longest interval without a sample inside the window that still counts as observed;
   /// `nil` uses ``defaultMaximumSamplingGap``.
@@ -440,7 +440,7 @@ public struct ElementExpectation: Sendable, Equatable {
   public var id: String
   public var visible: Bool?
   public var frame: Rect?
-  @DeserializationDefault(1.0) public var tolerance: Double
+  public var tolerance: Double = 1
 
   public init(id: String, visible: Bool? = nil, frame: Rect? = nil, tolerance: Double = 1) {
     self.id = id
@@ -456,11 +456,11 @@ public struct ElementExpectation: Sendable, Equatable {
 public struct FinalState: Sendable, Equatable {
   public var at: TimeAnchor
   /// Name of the state events to read.
-  @DeserializationDefault("state") public var stateEvent: String
-  @DeserializationDefault([String: String]()) public var state: [String: String]
-  @DeserializationDefault([ElementExpectation]()) public var elements: [ElementExpectation]
+  public var stateEvent: String = "state"
+  public var state: [String: String] = [:]
+  public var elements: [ElementExpectation] = []
   /// The state must be unchanged for this long before `at`, so a late completion is caught.
-  @DeserializationDefault(0.0) public var stableFor: Double
+  public var stableFor: Double = 0
   /// Oldest sample that can stand for the geometry at `at`; `nil` uses
   /// ``defaultMaximumSamplingGap``.
   public var maximumSampleAge: Double?
@@ -528,11 +528,11 @@ public struct EventBudget: Sendable, Equatable {
 @JSONSerializable
 @JSONDeserializable
 public struct Quiescence: Sendable, Equatable {
-  @DeserializationDefault([ElementSelector]()) public var events: [ElementSelector]
+  public var events: [ElementSelector] = []
   public var stillElements: ElementSelector?
-  @DeserializationDefault(0.5) public var tolerance: Double
+  public var tolerance: Double = 0.5
   public var window: TimeWindow
-  @DeserializationDefault(3) public var minimumFrames: Int
+  public var minimumFrames: Int = 3
 
   /// Longest interval without a sample inside the window that still counts as observed;
   /// `nil` uses ``defaultMaximumSamplingGap``.
@@ -569,7 +569,7 @@ public struct CallbackGaps: Sendable, Equatable {
   /// Also judges the interval that ends at the first frame in the window, which
   /// starts before the window and may belong to earlier work.
   public var includesPrecedingInterval: Bool?
-  @DeserializationDefault(3) public var minimumFrames: Int
+  public var minimumFrames: Int = 3
 }
 
 extension CallbackGaps {
@@ -601,9 +601,9 @@ public struct ScrubProgress: Sendable, Equatable {
   public var animator: String
   public var element: String
   public var edge: Edge
-  @DeserializationDefault(ScrubProgress.SamplePoint.nextCommit) public var samplePoint: SamplePoint
+  public var samplePoint: SamplePoint = .nextCommit
   /// Cubic Bézier control points x1, y1, x2, y2 of the animator's curve.
-  @DeserializationDefault(ScrubProgress.easeInOut) public var curve: [Double]
+  public var curve: [Double] = ScrubProgress.easeInOut
   public var tolerance: Double
 
   public init(
@@ -631,7 +631,7 @@ public struct ScrubProgress: Sendable, Equatable {
 @JSONDeserializable
 public struct EventSequenceMatcher: Sendable, Equatable {
   public var name: String
-  @DeserializationDefault([String: String]()) public var input: [String: String]
+  public var input: [String: String] = [:]
 }
 
 /// Events appear in this order. Other events may come between them.
@@ -641,7 +641,7 @@ public struct EventSequence: Sendable, Equatable {
   public typealias Matcher = EventSequenceMatcher
 
   public var expected: [Matcher]
-  @DeserializationDefault(TimeWindow.wholeTrace) public var window: TimeWindow
+  public var window: TimeWindow = .wholeTrace
 }
 
 extension EventSequence.Matcher {
@@ -663,7 +663,7 @@ extension EventSequence {
 @JSONDeserializable
 public struct IntervalDuration: Sendable, Equatable {
   public var name: String
-  @DeserializationDefault(0) public var occurrence: Int
+  public var occurrence: Int = 0
   public var maximum: Double?
   public var minimum: Double?
 

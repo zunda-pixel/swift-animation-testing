@@ -61,8 +61,8 @@ import Testing
         ),
       ]
     )
-    let data = try JSON.encode(suite)
-    #expect(try JSON.decode(CheckSuite.self, from: data) == suite)
+    let data = try JSONSerializer().serialize(suite)
+    #expect(try JSONDeserializer().deserialize(CheckSuite.self, from: data) == suite)
   }
 
   @Test func evaluationIsReproducibleFromASavedTrace() throws {
@@ -285,7 +285,7 @@ import Testing
     """#
 
   private func decode<T: JSONDeserializable>(_ type: T.Type, _ json: String) throws -> T {
-    try JSON.decode(type, from: Data(json.utf8))
+    try JSONDeserializer().deserialize(type, from: Data(json.utf8))
   }
 
   @Test func appliesInitializerDefaultsToOmittedKeys() throws {

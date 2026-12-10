@@ -8,8 +8,8 @@ public import SerializationJSON
 @JSONDeserializable
 struct CheckHeader {
   var id: String
-  @DeserializationDefault(true) var required: Bool
-  @DeserializationDefault(Requirements()) var requirements: Requirements
+  var required: Bool = true
+  var requirements: Requirements = .init()
   var type: CheckType
 }
 
@@ -135,7 +135,7 @@ struct EventBudgetFields {
   var maximumTotalDuration: Double?
   var identityKeys: [String]?
   var maximumDuplicates: Int?
-  @DeserializationDefault(0) var minimumCount: Int
+  var minimumCount: Int = 0
 }
 
 /// Decoding rejects a negative limit, which no amount of work can satisfy.

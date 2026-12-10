@@ -78,7 +78,7 @@
     func run() async throws {
       try await reportingDataErrors {
         let trace = try AnimationTrace.read(from: URL(fileURLWithPath: self.trace))
-        let suite = try JSON.decode(
+        let suite = try JSONDeserializer().deserialize(
           CheckSuite.self,
           from: Data(contentsOf: URL(fileURLWithPath: self.suite))
         )
@@ -164,9 +164,10 @@
         }
         print("\(rows.count) signposts, \(intervals.count) intervals")
         if let output {
-          try JSON.encode(XCTraceExport(signposts: rows, intervals: intervals)).write(
-            to: URL(fileURLWithPath: output)
-          )
+          try JSONSerializer().serialize(XCTraceExport(signposts: rows, intervals: intervals))
+            .write(
+              to: URL(fileURLWithPath: output)
+            )
         }
         return 0
       }
