@@ -1,4 +1,6 @@
 public import Foundation
+internal import Serialization
+public import SerializationJSON
 
 public enum TraceError: Error, Equatable, CustomStringConvertible {
   case unsupportedFormatVersion(Int)
@@ -15,19 +17,17 @@ public enum TraceError: Error, Equatable, CustomStringConvertible {
 }
 
 extension AnimationTrace {
-  private struct VersionProbe: Decodable { var formatVersion: Int }
+  @JSONDeserializable
+  struct VersionProbe { var formatVersion: Int }
 
   public func encoded() throws -> Data {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    return try encoder.encode(self)
+    try JSONSerializer().serialize(self)
   }
 
   public static func decode(_ data: Data) throws -> AnimationTrace {
-    let decoder = JSONDecoder()
     let version: Int
     do {
-      version = try decoder.decode(VersionProbe.self, from: data).formatVersion
+      version = try JSONDeserializer().deserialize(VersionProbe.self, from: data).formatVersion
     } catch {
       throw TraceError.malformed("missing formatVersion")
     }
@@ -35,7 +35,7 @@ extension AnimationTrace {
       throw TraceError.unsupportedFormatVersion(version)
     }
     do {
-      return try decoder.decode(AnimationTrace.self, from: data)
+      return try JSONDeserializer().deserialize(AnimationTrace.self, from: data)
     } catch {
       throw TraceError.malformed(String(describing: error))
     }

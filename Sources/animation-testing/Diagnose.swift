@@ -2,7 +2,32 @@
   import AnimationTesting
   import ArgumentParser
   import Foundation
+  import Serialization
+  import SerializationJSON
   import Subprocess
+
+  /// One `xctrace` run made for a check window.
+  @JSONSerializable
+  @JSONDeserializable
+  struct DiagnoseDiagnostic {
+    var checkID: String?
+    var arguments: [String]
+    var output: String
+    var errorOutput: String
+    var succeeded: Bool
+    var termination: String
+  }
+
+  /// The diagnostics written beside a report.
+  @JSONSerializable
+  @JSONDeserializable
+  struct DiagnoseManifest {
+    var trace: String
+    var report: String
+    var originalVerdict: CheckStatus
+    var plan: InstrumentsDiagnostics.Plan
+    var diagnostics: [DiagnoseDiagnostic]
+  }
 
   struct Diagnose: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -31,27 +56,10 @@
       }
     }
 
-    private struct Diagnostic: Codable {
-      var checkID: String?
-      var arguments: [String]
-      var output: String
-      var errorOutput: String
-      var succeeded: Bool
-      var termination: String
-    }
-
-    private struct Manifest: Codable {
-      var trace: String
-      var report: String
-      var originalVerdict: CheckStatus
-      var plan: InstrumentsDiagnostics.Plan
-      var diagnostics: [Diagnostic]
-    }
-
     func run() async throws {
       try await reportingDataErrors {
         let input = try AnimationTrace.read(from: URL(fileURLWithPath: trace))
-        let evaluated = try JSONDecoder().decode(
+        let evaluated = try JSONDeserializer().deserialize(
           Report.self,
           from: Data(contentsOf: URL(fileURLWithPath: report))
         )
@@ -68,7 +76,7 @@
           )
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var diagnostics: [Diagnostic] = []
+        var diagnostics: [DiagnoseDiagnostic] = []
         var triage = [
           "xctrace", "triage", "--input", xctrace, "--run", "1", "--style", "hangs", "--format",
           "markdown",
@@ -109,7 +117,7 @@
               _ = try JSONSerialization.jsonObject(with: result.standardOutput)
             }
             diagnostics.append(
-              Diagnostic(
+              DiagnoseDiagnostic(
                 checkID: checkID,
                 arguments: arguments,
                 output: outputName,
@@ -123,7 +131,7 @@
               to: folder.appendingPathComponent(errorName)
             )
             diagnostics.append(
-              Diagnostic(
+              DiagnoseDiagnostic(
                 checkID: checkID,
                 arguments: arguments,
                 output: outputName,
@@ -134,10 +142,8 @@
             )
           }
         }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(
-          Manifest(
+        try JSONSerializer().serialize(
+          DiagnoseManifest(
             trace: trace,
             report: report,
             originalVerdict: evaluated.status,

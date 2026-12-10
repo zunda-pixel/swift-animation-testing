@@ -1,5 +1,7 @@
 import AnimationTesting
 import Foundation
+import Serialization
+import SerializationJSON
 import Testing
 
 private let openWindow = TimeWindow(
@@ -598,7 +600,9 @@ private func openTrace(
 
   @Test func rejectsAnUnknownCheckType() {
     let json = Data(#"{"id": "s", "checks": [{"id": "x", "type": "teleport"}]}"#.utf8)
-    #expect(throws: DecodingError.self) { try JSONDecoder().decode(CheckSuite.self, from: json) }
+    #expect(throws: DeserializationError.self) {
+      try JSONDeserializer().deserialize(CheckSuite.self, from: json)
+    }
   }
 }
 
@@ -1286,8 +1290,8 @@ private func openTrace(
        "end": {"reference": "traceEnd", "offset": 0, "occurrence": 0}},
        "maximumCount": -1, "minimumCount": 0}
       """#
-    #expect(throws: DecodingError.self) {
-      try JSONDecoder().decode(EventBudget.self, from: Data(json.utf8))
+    #expect(throws: DeserializationError.self) {
+      try JSONDeserializer().deserialize(EventBudget.self, from: Data(json.utf8))
     }
   }
 
@@ -1448,7 +1452,7 @@ private func openTrace(
       {"name": "work", "window": {"start": {"reference": "traceStart", "offset": 0, "occurrence": 0},
        "end": {"reference": "traceEnd", "offset": 0, "occurrence": 0}}, "maximumCount": 2}
       """#
-    let budget = try JSONDecoder().decode(EventBudget.self, from: Data(json.utf8))
+    let budget = try JSONDeserializer().deserialize(EventBudget.self, from: Data(json.utf8))
     #expect(budget.minimumCount == 0)
     #expect(budget.maximumCount == 2)
   }
@@ -1520,7 +1524,7 @@ private func openTrace(
   }
 
   @Test func decodesAnEventSequenceWithoutAWindow() throws {
-    let sequence = try JSONDecoder().decode(
+    let sequence = try JSONDeserializer().deserialize(
       EventSequence.self,
       from: Data(#"{"expected": [{"name": "import.instruments"}]}"#.utf8)
     )
