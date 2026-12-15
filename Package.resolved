@@ -1,5 +1,5 @@
 {
-  "originHash" : "b6858a510aa213062bf7089e6dac510ac770d766c5b12b006e27168fb465db2c",
+  "originHash" : "c03fe250c65a15f88b33b93a5c152a63fad739aec37428492967f2159fe79b37",
   "pins" : [
     {
       "identity" : "swift-algorithms",
@@ -78,8 +78,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swiftlang/swift-subprocess",
       "state" : {
-        "revision" : "dbe21bd7dfd4ffef8c32588918542a8abfa1b54c",
-        "version" : "1.0.2"
+        "revision" : "dda3085728cb1601941269d1a0c152718ea98715",
+        "version" : "1.0.3"
       }
     },
     {
