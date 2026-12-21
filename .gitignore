@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+*.xcresult
+.DS_Store
+
+Examples/SwiftTestingUI/*.xcodeproj/

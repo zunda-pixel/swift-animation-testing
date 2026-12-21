@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "lineBreakBeforeEachArgument": true,
+  "lineBreakBeforeEachGenericRequirement": true,
+  "prioritizeKeepingFunctionOutputTogether": true,
+  "respectsExistingLineBreaks": true,
+  "multiElementCollectionTrailingCommas": true
+}

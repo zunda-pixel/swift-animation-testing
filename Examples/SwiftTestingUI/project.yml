@@ -1,0 +1,47 @@
+name: SwiftTestingUI
+options:
+  deploymentTarget:
+    iOS: '27.3'
+packages:
+  AnimationTesting:
+    path: ../..
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    CODE_SIGNING_ALLOWED: NO
+    GENERATE_INFOPLIST_FILE: YES
+    TESTING_FRAMEWORK_MODULE_ALIAS_FLAGS: ''
+targets:
+  ProbeApp:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.AnimationTesting.ProbeApp
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    dependencies:
+      - package: AnimationTesting
+        product: AnimationTesting
+  HingeTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.AnimationTesting.HingeTests
+        TEST_TARGET_NAME: ProbeApp
+    dependencies:
+      - target: ProbeApp
+      - package: AnimationTesting
+        product: AnimationTestingSwiftTesting
+      - package: AnimationTesting
+        product: AnimationTestingUIAutomation
+schemes:
+  SwiftTestingUI:
+    build:
+      targets:
+        ProbeApp: all
+        HingeTests: [test]
+    test:
+      targets: [HingeTests]
